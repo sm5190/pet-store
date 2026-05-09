@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -20,6 +21,13 @@ var (
 	ErrInvalidInput      = errors.New("invalid input")
 	ErrCannotRemoveSold  = errors.New("cannot remove a pet that has already been purchased")
 	ErrCannotRemoveStore = errors.New("cannot remove pet from another store")
+)
+
+const (
+	maxPetNameLength        = 80
+	maxPetDescriptionLength = 1000
+	maxCartSize             = 50
+	maxPetAge               = 100
 )
 
 type PetStore struct {
@@ -46,11 +54,11 @@ func (s *PetStore) CreatePet(ctx context.Context, storeID string, input models.C
 	`,
 		id,
 		storeID,
-		input.Name,
+		strings.TrimSpace(input.Name),
 		string(input.Species),
 		input.Age,
-		input.PictureURL,
-		input.Description,
+		strings.TrimSpace(input.PictureURL),
+		strings.TrimSpace(input.Description),
 	)
 
 	pet, err := scanPet(row)
@@ -62,6 +70,10 @@ func (s *PetStore) CreatePet(ctx context.Context, storeID string, input models.C
 }
 
 func (s *PetStore) RemovePet(ctx context.Context, storeID string, petID string) error {
+	if strings.TrimSpace(petID) == "" {
+		return fmt.Errorf("%w: pet id is required", ErrInvalidInput)
+	}
+
 	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return fmt.Errorf("begin remove pet tx: %w", err)
@@ -153,6 +165,10 @@ func (s *PetStore) SoldPets(ctx context.Context, storeID string, startDate time.
 }
 
 func (s *PetStore) StorePets(ctx context.Context, storeID string) ([]models.Pet, error) {
+	if strings.TrimSpace(storeID) == "" {
+		return nil, fmt.Errorf("%w: store id is required", ErrInvalidInput)
+	}
+
 	rows, err := s.db.Query(ctx, `
 		SELECT id, store_id, name, species, age, picture_url, description, created_at, purchased_at, deleted_at
 		FROM pets
@@ -170,6 +186,10 @@ func (s *PetStore) StorePets(ctx context.Context, storeID string) ([]models.Pet,
 }
 
 func (s *PetStore) PurchasePet(ctx context.Context, petID string) (*models.Pet, error) {
+	if strings.TrimSpace(petID) == "" {
+		return nil, fmt.Errorf("%w: pet id is required", ErrInvalidInput)
+	}
+
 	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("begin purchase tx: %w", err)
@@ -238,11 +258,8 @@ func (s *PetStore) PurchasePet(ctx context.Context, petID string) (*models.Pet, 
 }
 
 func (s *PetStore) CheckoutCart(ctx context.Context, petIDs []string) (*models.CheckoutResult, error) {
-	if len(petIDs) == 0 {
-		return &models.CheckoutResult{
-			PurchasedPets:       []models.Pet{},
-			UnavailablePetNames: []string{},
-		}, nil
+	if err := validateCheckoutPetIDs(petIDs); err != nil {
+		return nil, err
 	}
 
 	uniqueIDs := dedupeStrings(petIDs)
@@ -379,23 +396,67 @@ func scanPets(rows pgx.Rows) ([]models.Pet, error) {
 }
 
 func validateCreatePetInput(input models.CreatePetInput) error {
-	if strings.TrimSpace(input.Name) == "" {
+	name := strings.TrimSpace(input.Name)
+	description := strings.TrimSpace(input.Description)
+	pictureURL := strings.TrimSpace(input.PictureURL)
+
+	if name == "" {
 		return fmt.Errorf("%w: name is required", ErrInvalidInput)
+	}
+	if len(name) > maxPetNameLength {
+		return fmt.Errorf("%w: name must be at most %d characters", ErrInvalidInput, maxPetNameLength)
 	}
 	if input.Species != models.SpeciesCat && input.Species != models.SpeciesDog && input.Species != models.SpeciesFrog {
 		return fmt.Errorf("%w: species must be CAT, DOG, or FROG", ErrInvalidInput)
 	}
-	if input.Age < 0 {
-		return fmt.Errorf("%w: age must be non-negative", ErrInvalidInput)
+	if input.Age < 0 || input.Age > maxPetAge {
+		return fmt.Errorf("%w: age must be between 0 and %d", ErrInvalidInput, maxPetAge)
 	}
-	if strings.TrimSpace(input.PictureURL) == "" {
+	if pictureURL == "" {
 		return fmt.Errorf("%w: pictureUrl is required", ErrInvalidInput)
 	}
-	if strings.TrimSpace(input.Description) == "" {
+	if !isHTTPURL(pictureURL) {
+		return fmt.Errorf("%w: pictureUrl must be a valid http or https URL", ErrInvalidInput)
+	}
+	if description == "" {
 		return fmt.Errorf("%w: description is required", ErrInvalidInput)
+	}
+	if len(description) > maxPetDescriptionLength {
+		return fmt.Errorf("%w: description must be at most %d characters", ErrInvalidInput, maxPetDescriptionLength)
 	}
 
 	return nil
+}
+
+func validateCheckoutPetIDs(petIDs []string) error {
+	if len(petIDs) == 0 {
+		return fmt.Errorf("%w: cart must contain at least one pet", ErrInvalidInput)
+	}
+
+	if len(petIDs) > maxCartSize {
+		return fmt.Errorf("%w: cart cannot contain more than %d pets", ErrInvalidInput, maxCartSize)
+	}
+
+	for _, id := range petIDs {
+		if strings.TrimSpace(id) == "" {
+			return fmt.Errorf("%w: pet id cannot be blank", ErrInvalidInput)
+		}
+	}
+
+	return nil
+}
+
+func isHTTPURL(rawURL string) bool {
+	parsed, err := url.ParseRequestURI(rawURL)
+	if err != nil {
+		return false
+	}
+
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return false
+	}
+
+	return parsed.Host != ""
 }
 
 func dedupeStrings(values []string) []string {
@@ -403,11 +464,12 @@ func dedupeStrings(values []string) []string {
 	result := make([]string, 0, len(values))
 
 	for _, value := range values {
-		if _, ok := seen[value]; ok {
+		trimmed := strings.TrimSpace(value)
+		if _, ok := seen[trimmed]; ok {
 			continue
 		}
-		seen[value] = struct{}{}
-		result = append(result, value)
+		seen[trimmed] = struct{}{}
+		result = append(result, trimmed)
 	}
 
 	return result
