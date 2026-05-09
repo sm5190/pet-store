@@ -53,7 +53,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           middleware.RequestLogger(mux),
+		Handler:           middleware.RequestLogger(middleware.Timeout(10*time.Second, mux)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

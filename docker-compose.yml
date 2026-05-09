@@ -17,5 +17,31 @@ services:
       timeout: 5s
       retries: 10
 
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: pet_store_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgres://petstore:petstore@postgres:5432/pet_store?sslmode=disable
+
+      MERCHANT1_USERNAME: merchant1
+      MERCHANT1_PASSWORD: merchant1pass
+      MERCHANT1_STORE_ID: store_1
+
+      MERCHANT2_USERNAME: merchant2
+      MERCHANT2_PASSWORD: merchant2pass
+      MERCHANT2_STORE_ID: store_2
+
+      CUSTOMER1_USERNAME: customer1
+      CUSTOMER1_PASSWORD: customer1pass
+    ports:
+      - "8080:8080"
+
 volumes:
   postgres_data:

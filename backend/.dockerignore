@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+Dockerfile
+tmp/
+bin/
+*.log
+coverage.out
