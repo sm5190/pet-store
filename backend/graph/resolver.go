@@ -1,8 +1,8 @@
 package graph
 
-// This file will not be regenerated automatically.
-//
-// It serves as dependency injection for your app, add any dependencies you require
-// here.
+import "pet-store/backend/internal/store"
 
-type Resolver struct{}
+// Resolver is the GraphQL dependency container.
+type Resolver struct {
+	PetStore *store.PetStore
+}

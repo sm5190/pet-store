@@ -9,16 +9,42 @@ import (
 	"context"
 	"fmt"
 	"pet-store/backend/graph/model"
+	"time"
 )
 
-// CreateTodo is the resolver for the createTodo field.
-func (r *mutationResolver) CreateTodo(ctx context.Context, input model.NewTodo) (*model.Todo, error) {
-	panic(fmt.Errorf("not implemented: CreateTodo - createTodo"))
+// CreatePet is the resolver for the createPet field.
+func (r *mutationResolver) CreatePet(ctx context.Context, input model.CreatePetInput) (*model.Pet, error) {
+	panic(fmt.Errorf("not implemented: CreatePet - createPet"))
 }
 
-// Todos is the resolver for the todos field.
-func (r *queryResolver) Todos(ctx context.Context) ([]*model.Todo, error) {
-	panic(fmt.Errorf("not implemented: Todos - todos"))
+// RemovePet is the resolver for the removePet field.
+func (r *mutationResolver) RemovePet(ctx context.Context, id string) (bool, error) {
+	panic(fmt.Errorf("not implemented: RemovePet - removePet"))
+}
+
+// PurchasePet is the resolver for the purchasePet field.
+func (r *mutationResolver) PurchasePet(ctx context.Context, petID string) (*model.PurchaseResult, error) {
+	panic(fmt.Errorf("not implemented: PurchasePet - purchasePet"))
+}
+
+// CheckoutCart is the resolver for the checkoutCart field.
+func (r *mutationResolver) CheckoutCart(ctx context.Context, petIds []string) (*model.CheckoutResult, error) {
+	panic(fmt.Errorf("not implemented: CheckoutCart - checkoutCart"))
+}
+
+// AvailablePets is the resolver for the availablePets field.
+func (r *queryResolver) AvailablePets(ctx context.Context) ([]*model.Pet, error) {
+	panic(fmt.Errorf("not implemented: AvailablePets - availablePets"))
+}
+
+// SoldPets is the resolver for the soldPets field.
+func (r *queryResolver) SoldPets(ctx context.Context, startDate time.Time, endDate time.Time) ([]*model.Pet, error) {
+	panic(fmt.Errorf("not implemented: SoldPets - soldPets"))
+}
+
+// StorePets is the resolver for the storePets field.
+func (r *queryResolver) StorePets(ctx context.Context, storeID string) ([]*model.Pet, error) {
+	panic(fmt.Errorf("not implemented: StorePets - storePets"))
 }
 
 // Mutation returns MutationResolver implementation.
