@@ -1,28 +1,53 @@
-# GraphQL schema example
-#
-# https://gqlgen.com/getting-started/
+scalar Time
 
-type Todo {
-  id: ID!
-  text: String!
-  done: Boolean!
-  user: User!
+enum Species {
+  CAT
+  DOG
+  FROG
 }
 
-type User {
+type Pet {
   id: ID!
+  storeId: ID!
   name: String!
+  species: Species!
+  age: Int!
+  pictureUrl: String!
+  description: String!
+  createdAt: Time!
+  purchasedAt: Time
+}
+
+input CreatePetInput {
+  name: String!
+  species: Species!
+  age: Int!
+  pictureUrl: String!
+  description: String!
+}
+
+type PurchaseResult {
+  success: Boolean!
+  message: String!
+  pet: Pet
+}
+
+type CheckoutResult {
+  success: Boolean!
+  message: String!
+  purchasedPets: [Pet!]!
+  unavailablePetNames: [String!]!
 }
 
 type Query {
-  todos: [Todo!]!
-}
-
-input NewTodo {
-  text: String!
-  userId: String!
+  availablePets: [Pet!]!
+  soldPets(startDate: Time!, endDate: Time!): [Pet!]!
+  storePets(storeId: ID!): [Pet!]!
 }
 
 type Mutation {
-  createTodo(input: NewTodo!): Todo!
+  createPet(input: CreatePetInput!): Pet!
+  removePet(id: ID!): Boolean!
+  purchasePet(petId: ID!): PurchaseResult!
+  checkoutCart(petIds: [ID!]!): CheckoutResult!
 }
