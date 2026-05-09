@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS stores (
 );
 
 CREATE TABLE IF NOT EXISTS pets (
-    id UUID PRIMARY KEY,
+    id TEXT PRIMARY KEY,
     store_id TEXT NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     species TEXT NOT NULL CHECK (species IN ('CAT', 'DOG', 'FROG')),

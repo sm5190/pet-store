@@ -1,43 +1,48 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
+	"time"
+
 	"pet-store/backend/graph"
-	"os"
+	"pet-store/backend/internal/auth"
+	"pet-store/backend/internal/config"
+	"pet-store/backend/internal/db"
+	"pet-store/backend/internal/store"
 
 	"github.com/99designs/gqlgen/graphql/handler"
-	"github.com/99designs/gqlgen/graphql/handler/extension"
-	"github.com/99designs/gqlgen/graphql/handler/lru"
-	"github.com/99designs/gqlgen/graphql/handler/transport"
 	"github.com/99designs/gqlgen/graphql/playground"
-	"github.com/vektah/gqlparser/v2/ast"
 )
 
-const defaultPort = "8080"
-
 func main() {
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = defaultPort
+	cfg := config.Load()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		log.Fatalf("database connection failed: %v", err)
+	}
+	defer pool.Close()
+
+	if err := db.RunMigrations(context.Background(), pool, "migrations"); err != nil {
+		log.Fatalf("database migration failed: %v", err)
 	}
 
-	srv := handler.New(graph.NewExecutableSchema(graph.Config{Resolvers: &graph.Resolver{}}))
+	petStore := store.NewPetStore(pool)
 
-	srv.AddTransport(transport.Options{})
-	srv.AddTransport(transport.GET{})
-	srv.AddTransport(transport.POST{})
+	srv := handler.NewDefaultServer(graph.NewExecutableSchema(graph.Config{
+		Resolvers: &graph.Resolver{
+			PetStore: petStore,
+		},
+	}))
 
-	srv.SetQueryCache(lru.New[*ast.QueryDocument](1000))
+	http.Handle("/", auth.Middleware(playground.Handler("Pet Store GraphQL", "/query")))
+	http.Handle("/query", auth.Middleware(srv))
 
-	srv.Use(extension.Introspection{})
-	srv.Use(extension.AutomaticPersistedQuery{
-		Cache: lru.New[string](100),
-	})
-
-	http.Handle("/", playground.Handler("GraphQL playground", "/query"))
-	http.Handle("/query", srv)
-
-	log.Printf("connect to http://localhost:%s/ for GraphQL playground", port)
-	log.Fatal(http.ListenAndServe(":"+port, nil))
+	log.Printf("GraphQL server running at http://localhost:%s/", cfg.Port)
+	log.Fatal(http.ListenAndServe(":"+cfg.Port, nil))
 }
