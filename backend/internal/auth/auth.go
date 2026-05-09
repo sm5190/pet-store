@@ -3,7 +3,9 @@ package auth
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"net/http"
+	"os"
 )
 
 type Role string
@@ -19,10 +21,6 @@ type Principal struct {
 	StoreID  string
 }
 
-type contextKey string
-
-const principalKey contextKey = "principal"
-
 type Credential struct {
 	Username string
 	Password string
@@ -30,28 +28,34 @@ type Credential struct {
 	StoreID  string
 }
 
-var credentials = []Credential{
-	{
-		Username: "merchant1",
-		Password: "merchant1pass",
-		Role:     RoleMerchant,
-		StoreID:  "store_1",
-	},
-	{
-		Username: "merchant2",
-		Password: "merchant2pass",
-		Role:     RoleMerchant,
-		StoreID:  "store_2",
-	},
-	{
-		Username: "customer1",
-		Password: "customer1pass",
-		Role:     RoleCustomer,
-		StoreID:  "",
-	},
+type contextKey string
+
+const principalKey contextKey = "principal"
+
+func LoadCredentialsFromEnv() []Credential {
+	return []Credential{
+		{
+			Username: getEnv("MERCHANT1_USERNAME", "merchant1"),
+			Password: getEnv("MERCHANT1_PASSWORD", "merchant1pass"),
+			Role:     RoleMerchant,
+			StoreID:  getEnv("MERCHANT1_STORE_ID", "store_1"),
+		},
+		{
+			Username: getEnv("MERCHANT2_USERNAME", "merchant2"),
+			Password: getEnv("MERCHANT2_PASSWORD", "merchant2pass"),
+			Role:     RoleMerchant,
+			StoreID:  getEnv("MERCHANT2_STORE_ID", "store_2"),
+		},
+		{
+			Username: getEnv("CUSTOMER1_USERNAME", "customer1"),
+			Password: getEnv("CUSTOMER1_PASSWORD", "customer1pass"),
+			Role:     RoleCustomer,
+			StoreID:  "",
+		},
+	}
 }
 
-func Middleware(next http.Handler) http.Handler {
+func Middleware(credentials []Credential, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		username, password, ok := r.BasicAuth()
 		if !ok {
@@ -105,3 +109,13 @@ func unauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Basic realm="pet-store"`)
 	http.Error(w, "unauthorized", http.StatusUnauthorized)
 }
+
+func getEnv(key string, fallback string) string {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	return value
+}
+
+var ErrForbidden = errors.New("forbidden: insufficient permissions")

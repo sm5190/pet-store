@@ -40,8 +40,10 @@ func main() {
 		},
 	}))
 
-	http.Handle("/", auth.Middleware(playground.Handler("Pet Store GraphQL", "/query")))
-	http.Handle("/query", auth.Middleware(srv))
+	credentials := auth.LoadCredentialsFromEnv()
+
+	http.Handle("/", auth.Middleware(credentials, playground.Handler("Pet Store GraphQL", "/query")))
+	http.Handle("/query", auth.Middleware(credentials, srv))
 
 	log.Printf("GraphQL server running at http://localhost:%s/", cfg.Port)
 	log.Fatal(http.ListenAndServe(":"+cfg.Port, nil))

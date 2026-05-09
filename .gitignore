@@ -19,3 +19,8 @@ postgres_data/
 
 # Logs
 *.log
+
+# Environment files
+.env
+backend/.env
+frontend/.env
