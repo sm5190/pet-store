@@ -2,14 +2,19 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"pet-store/backend/graph"
 	"pet-store/backend/internal/auth"
 	"pet-store/backend/internal/config"
 	"pet-store/backend/internal/db"
+	"pet-store/backend/internal/middleware"
 	"pet-store/backend/internal/store"
 
 	"github.com/99designs/gqlgen/graphql/handler"
@@ -34,7 +39,7 @@ func main() {
 
 	petStore := store.NewPetStore(pool)
 
-	srv := handler.NewDefaultServer(graph.NewExecutableSchema(graph.Config{
+	graphQLServer := handler.NewDefaultServer(graph.NewExecutableSchema(graph.Config{
 		Resolvers: &graph.Resolver{
 			PetStore: petStore,
 		},
@@ -42,9 +47,39 @@ func main() {
 
 	credentials := auth.LoadCredentialsFromEnv()
 
-	http.Handle("/", auth.Middleware(credentials, playground.Handler("Pet Store GraphQL", "/query")))
-	http.Handle("/query", auth.Middleware(credentials, srv))
+	mux := http.NewServeMux()
+	mux.Handle("/", auth.Middleware(credentials, playground.Handler("Pet Store GraphQL", "/query")))
+	mux.Handle("/query", auth.Middleware(credentials, graphQLServer))
 
-	log.Printf("GraphQL server running at http://localhost:%s/", cfg.Port)
-	log.Fatal(http.ListenAndServe(":"+cfg.Port, nil))
+	server := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           middleware.RequestLogger(mux),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	go func() {
+		log.Printf("GraphQL server running at http://localhost:%s/", cfg.Port)
+
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("server failed: %v", err)
+		}
+	}()
+
+	shutdownSignals := make(chan os.Signal, 1)
+	signal.Notify(shutdownSignals, os.Interrupt, syscall.SIGTERM)
+
+	<-shutdownSignals
+	log.Println("shutdown signal received")
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer shutdownCancel()
+
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		log.Fatalf("graceful shutdown failed: %v", err)
+	}
+
+	log.Println("server stopped gracefully")
 }
