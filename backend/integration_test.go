@@ -1,0 +1,398 @@
+//go:build integration
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"pet-store/backend/graph"
+	"pet-store/backend/internal/auth"
+	"pet-store/backend/internal/db"
+	"pet-store/backend/internal/store"
+
+	"github.com/99designs/gqlgen/graphql/handler"
+)
+
+type graphQLResponse struct {
+	Data   map[string]any `json:"data"`
+	Errors []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
+}
+
+func setupTestServer(t *testing.T) *httptest.Server {
+	t.Helper()
+
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		databaseURL = "postgres://petstore:petstore@localhost:5432/pet_store?sslmode=disable"
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	pool, err := db.Connect(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("connect test db: %v", err)
+	}
+
+	t.Cleanup(func() {
+		pool.Close()
+	})
+
+	if err := db.RunMigrations(context.Background(), pool, "migrations"); err != nil {
+		t.Fatalf("run migrations: %v", err)
+	}
+
+	if _, err := pool.Exec(context.Background(), "DELETE FROM pets"); err != nil {
+		t.Fatalf("clean pets table: %v", err)
+	}
+
+	petStore := store.NewPetStore(pool)
+
+	srv := handler.NewDefaultServer(graph.NewExecutableSchema(graph.Config{
+		Resolvers: &graph.Resolver{
+			PetStore: petStore,
+		},
+	}))
+
+	credentials := []auth.Credential{
+		{
+			Username: "merchant1",
+			Password: "merchant1pass",
+			Role:     auth.RoleMerchant,
+			StoreID:  "store_1",
+		},
+		{
+			Username: "merchant2",
+			Password: "merchant2pass",
+			Role:     auth.RoleMerchant,
+			StoreID:  "store_2",
+		},
+		{
+			Username: "customer1",
+			Password: "customer1pass",
+			Role:     auth.RoleCustomer,
+		},
+	}
+
+	return httptest.NewServer(auth.Middleware(credentials, srv))
+}
+
+func postGraphQL(t *testing.T, serverURL string, username string, password string, query string) graphQLResponse {
+	t.Helper()
+
+	body, err := json.Marshal(map[string]string{
+		"query": query,
+	})
+	if err != nil {
+		t.Fatalf("marshal request: %v", err)
+	}
+
+	req, err := http.NewRequest(http.MethodPost, serverURL, bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("create request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.SetBasicAuth(username, password)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("post graphql: %v", err)
+	}
+	defer resp.Body.Close()
+
+	var gqlResp graphQLResponse
+	if err := json.NewDecoder(resp.Body).Decode(&gqlResp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+
+	return gqlResp
+}
+
+func mustCreatePet(t *testing.T, serverURL string, merchant string, password string, name string, species string) string {
+	t.Helper()
+
+	query := fmt.Sprintf(`
+		mutation {
+			createPet(input: {
+				name: "%s"
+				species: %s
+				age: 2
+				pictureUrl: "https://example.com/%s.jpg"
+				description: "Test pet"
+			}) {
+				id
+				storeId
+				name
+			}
+		}
+	`, name, species, name)
+
+	resp := postGraphQL(t, serverURL, merchant, password, query)
+	if len(resp.Errors) > 0 {
+		t.Fatalf("create pet errors: %+v", resp.Errors)
+	}
+
+	createPet, ok := resp.Data["createPet"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing createPet response: %+v", resp.Data)
+	}
+
+	id, ok := createPet["id"].(string)
+	if !ok || id == "" {
+		t.Fatalf("missing pet id: %+v", createPet)
+	}
+
+	return id
+}
+
+func TestMerchantCanCreatePet(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	resp := postGraphQL(t, server.URL, "merchant1", "merchant1pass", `
+		mutation {
+			createPet(input: {
+				name: "Milo"
+				species: CAT
+				age: 2
+				pictureUrl: "https://example.com/milo.jpg"
+				description: "A calm cat"
+			}) {
+				id
+				storeId
+				name
+			}
+		}
+	`)
+
+	if len(resp.Errors) > 0 {
+		t.Fatalf("expected no errors, got %+v", resp.Errors)
+	}
+
+	createPet := resp.Data["createPet"].(map[string]any)
+	if createPet["storeId"] != "store_1" {
+		t.Fatalf("expected store_1, got %+v", createPet["storeId"])
+	}
+}
+
+func TestCustomerCannotCallMerchantQuery(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	resp := postGraphQL(t, server.URL, "customer1", "customer1pass", `
+		query {
+			availablePets {
+				id
+				name
+			}
+		}
+	`)
+
+	if len(resp.Errors) == 0 {
+		t.Fatalf("expected forbidden error")
+	}
+}
+
+func TestMerchantCannotCallCustomerQuery(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	resp := postGraphQL(t, server.URL, "merchant1", "merchant1pass", `
+		query {
+			storePets(storeId: "store_1") {
+				id
+				name
+			}
+		}
+	`)
+
+	if len(resp.Errors) == 0 {
+		t.Fatalf("expected forbidden error")
+	}
+}
+
+func TestMerchantCannotRemoveAnotherMerchantPet(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	petID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "Milo", "CAT")
+
+	resp := postGraphQL(t, server.URL, "merchant2", "merchant2pass", fmt.Sprintf(`
+		mutation {
+			removePet(id: "%s")
+		}
+	`, petID))
+
+	if len(resp.Errors) == 0 {
+		t.Fatalf("expected cross-store remove error")
+	}
+}
+
+func TestPurchaseRemovesPetFromAvailableList(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	petID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "Milo", "CAT")
+
+	purchaseResp := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
+		mutation {
+			purchasePet(petId: "%s") {
+				success
+				message
+				pet {
+					id
+					name
+					purchasedAt
+				}
+			}
+		}
+	`, petID))
+
+	if len(purchaseResp.Errors) > 0 {
+		t.Fatalf("purchase errors: %+v", purchaseResp.Errors)
+	}
+
+	availableResp := postGraphQL(t, server.URL, "merchant1", "merchant1pass", `
+		query {
+			availablePets {
+				id
+				name
+			}
+		}
+	`)
+
+	if len(availableResp.Errors) > 0 {
+		t.Fatalf("availablePets errors: %+v", availableResp.Errors)
+	}
+
+	availablePets := availableResp.Data["availablePets"].([]any)
+	if len(availablePets) != 0 {
+		t.Fatalf("expected no available pets, got %+v", availablePets)
+	}
+}
+
+func TestCheckoutReturnsUnavailablePetNames(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	lunaID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "Luna", "CAT")
+	ribbitID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "Ribbit", "FROG")
+
+	firstCheckout := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
+		mutation {
+			checkoutCart(petIds: ["%s", "%s"]) {
+				success
+				message
+				purchasedPets {
+					id
+					name
+				}
+				unavailablePetNames
+			}
+		}
+	`, lunaID, ribbitID))
+
+	if len(firstCheckout.Errors) > 0 {
+		t.Fatalf("first checkout errors: %+v", firstCheckout.Errors)
+	}
+
+	secondCheckout := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
+		mutation {
+			checkoutCart(petIds: ["%s", "%s"]) {
+				success
+				message
+				purchasedPets {
+					id
+					name
+				}
+				unavailablePetNames
+			}
+		}
+	`, lunaID, ribbitID))
+
+	if len(secondCheckout.Errors) > 0 {
+		t.Fatalf("second checkout should return data-level unavailable names, got errors: %+v", secondCheckout.Errors)
+	}
+
+	checkoutCart := secondCheckout.Data["checkoutCart"].(map[string]any)
+
+	if checkoutCart["success"] != false {
+		t.Fatalf("expected checkout success=false, got %+v", checkoutCart["success"])
+	}
+
+	unavailable := checkoutCart["unavailablePetNames"].([]any)
+	if len(unavailable) != 2 {
+		t.Fatalf("expected 2 unavailable pet names, got %+v", unavailable)
+	}
+}
+
+func TestParallelPurchaseOnlyAllowsOneSuccess(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	petID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "RaceTest", "DOG")
+
+	var wg sync.WaitGroup
+	responses := make([]graphQLResponse, 2)
+
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+
+		go func(index int) {
+			defer wg.Done()
+
+			responses[index] = postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
+				mutation {
+					purchasePet(petId: "%s") {
+						success
+						message
+						pet {
+							id
+							name
+							purchasedAt
+						}
+					}
+				}
+			`, petID))
+		}(i)
+	}
+
+	wg.Wait()
+
+	successCount := 0
+	failureCount := 0
+
+	for _, resp := range responses {
+		if len(resp.Errors) > 0 {
+			t.Fatalf("unexpected GraphQL errors: %+v", resp.Errors)
+		}
+
+		purchasePet := resp.Data["purchasePet"].(map[string]any)
+		success, ok := purchasePet["success"].(bool)
+		if !ok {
+			t.Fatalf("missing success field: %+v", purchasePet)
+		}
+
+		if success {
+			successCount++
+		} else {
+			failureCount++
+		}
+	}
+
+	if successCount != 1 || failureCount != 1 {
+		t.Fatalf("expected one success and one failure, got success=%d failure=%d", successCount, failureCount)
+	}
+}
