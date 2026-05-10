@@ -1,6 +1,6 @@
+import type { CustomerSession } from "../types/auth";
+
 const GRAPHQL_URL = import.meta.env.VITE_GRAPHQL_URL as string;
-const CUSTOMER_USERNAME = import.meta.env.VITE_CUSTOMER_USERNAME as string;
-const CUSTOMER_PASSWORD = import.meta.env.VITE_CUSTOMER_PASSWORD as string;
 
 type GraphQLResponse<T> = {
   data?: T;
@@ -10,17 +10,16 @@ type GraphQLResponse<T> = {
 };
 
 export async function graphqlRequest<T>(
+  session: CustomerSession,
   operation: string,
   variables?: Record<string, unknown>
 ): Promise<T> {
-  const authToken = btoa(`${CUSTOMER_USERNAME}:${CUSTOMER_PASSWORD}`);
+  const authToken = btoa(`${session.username}:${session.password}`);
 
   const requestBody = {
     query: operation,
     variables: variables ?? {},
   };
-
-  console.log("GraphQL request body:", requestBody);
 
   const response = await fetch(GRAPHQL_URL, {
     method: "POST",
@@ -36,16 +35,22 @@ export async function graphqlRequest<T>(
   try {
     result = (await response.json()) as GraphQLResponse<T>;
   } catch {
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("Invalid customer credentials or access denied.");
+    }
+
     throw new Error(`Request failed with status ${response.status}`);
   }
-
-  console.log("GraphQL response:", result);
 
   if (result.errors && result.errors.length > 0) {
     throw new Error(result.errors.map((error) => error.message).join("\n"));
   }
 
   if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("Invalid customer credentials or access denied.");
+    }
+
     throw new Error(`Request failed with status ${response.status}`);
   }
 

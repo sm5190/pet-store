@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, CheckCircle2, PawPrint, RefreshCcw } from "lucide-react";
+import { AlertCircle, CheckCircle2, LogOut, PawPrint, RefreshCcw } from "lucide-react";
+import type { CustomerSession } from "./types/auth";
 import type { Pet } from "./types/pet";
 import { checkoutCart, fetchAvailablePets, purchasePet } from "./api/petApi";
 import { PetCard } from "./components/PetCard";
 import { CartPanel } from "./components/CartPanel";
 import { EmptyState } from "./components/EmptyState";
+import { LoginScreen } from "./components/LoginScreen";
 
 function App() {
+  const [session, setSession] = useState<CustomerSession | null>(null);
   const [pets, setPets] = useState<Pet[]>([]);
   const [cart, setCart] = useState<Pet[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [busyPetId, setBusyPetId] = useState<string | null>(null);
   const [checkingOut, setCheckingOut] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -17,64 +20,89 @@ function App() {
 
   const cartIds = useMemo(() => new Set(cart.map((pet) => pet.id)), [cart]);
 
-  const loadPets = useCallback(async () => {
-    try {
-      setLoading(true);
-      setErrorMessage("");
+  const loadPets = useCallback(
+    async (activeSession: CustomerSession) => {
+      try {
+        setLoading(true);
+        setErrorMessage("");
 
-      const availablePets = await fetchAvailablePets();
-      setPets(availablePets);
+        const availablePets = await fetchAvailablePets(activeSession);
+        setPets(availablePets);
 
-      setCart((currentCart) =>
-        currentCart.filter((cartPet) =>
-          availablePets.some((availablePet) => availablePet.id === cartPet.id)
-        )
-      );
-    } catch (error) {
-      setErrorMessage(toReadableError(error));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-  let ignore = false;
-
-  async function loadInitialPets() {
-    try {
-      setLoading(true);
-      setErrorMessage("");
-
-      const availablePets = await fetchAvailablePets();
-
-      if (ignore) {
-        return;
-      }
-
-      setPets(availablePets);
-
-      setCart((currentCart) =>
-        currentCart.filter((cartPet) =>
-          availablePets.some((availablePet) => availablePet.id === cartPet.id)
-        )
-      );
-    } catch (error) {
-      if (!ignore) {
+        setCart((currentCart) =>
+          currentCart.filter((cartPet) =>
+            availablePets.some((availablePet) => availablePet.id === cartPet.id)
+          )
+        );
+      } catch (error) {
+        setPets([]);
+        setCart([]);
         setErrorMessage(toReadableError(error));
-      }
-    } finally {
-      if (!ignore) {
+      } finally {
         setLoading(false);
       }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!session) {
+      return;
     }
+
+    let ignore = false;
+
+    async function loadInitialPets() {
+      try {
+        setLoading(true);
+        setErrorMessage("");
+
+        const availablePets = await fetchAvailablePets(session);
+
+        if (ignore) {
+          return;
+        }
+
+        setPets(availablePets);
+
+        setCart((currentCart) =>
+          currentCart.filter((cartPet) =>
+            availablePets.some((availablePet) => availablePet.id === cartPet.id)
+          )
+        );
+      } catch (error) {
+        if (!ignore) {
+          setPets([]);
+          setCart([]);
+          setErrorMessage(toReadableError(error));
+        }
+      } finally {
+        if (!ignore) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void loadInitialPets();
+
+    return () => {
+      ignore = true;
+    };
+  }, [session]);
+
+  async function handleLogin(nextSession: CustomerSession) {
+    setSession(nextSession);
+    setSuccessMessage("");
+    setErrorMessage("");
   }
 
-  void loadInitialPets();
-
-  return () => {
-    ignore = true;
-  };
-}, []);
+  function handleLogout() {
+    setSession(null);
+    setPets([]);
+    setCart([]);
+    setErrorMessage("");
+    setSuccessMessage("");
+  }
 
   function addToCart(pet: Pet) {
     setErrorMessage("");
@@ -94,12 +122,16 @@ function App() {
   }
 
   async function handlePurchaseNow(pet: Pet) {
+    if (!session) {
+      return;
+    }
+
     try {
       setBusyPetId(pet.id);
       setErrorMessage("");
       setSuccessMessage("");
 
-      await purchasePet(pet.id);
+      await purchasePet(session, pet.id);
 
       setPets((currentPets) =>
         currentPets.filter((currentPet) => currentPet.id !== pet.id)
@@ -112,14 +144,14 @@ function App() {
       setSuccessMessage(`${pet.name} was purchased successfully.`);
     } catch (error) {
       setErrorMessage(toReadableError(error));
-      await loadPets();
+      await loadPets(session);
     } finally {
       setBusyPetId(null);
     }
   }
 
   async function handleCheckout() {
-    if (cart.length === 0) {
+    if (!session || cart.length === 0) {
       return;
     }
 
@@ -128,7 +160,11 @@ function App() {
       setErrorMessage("");
       setSuccessMessage("");
 
-      const purchasedPets = await checkoutCart(cart.map((pet) => pet.id));
+      const purchasedPets = await checkoutCart(
+        session,
+        cart.map((pet) => pet.id)
+      );
+
       const purchasedPetIds = new Set(purchasedPets.map((pet) => pet.id));
 
       setPets((currentPets) =>
@@ -143,10 +179,20 @@ function App() {
       );
     } catch (error) {
       setErrorMessage(toReadableError(error));
-      await loadPets();
+      await loadPets(session);
     } finally {
       setCheckingOut(false);
     }
+  }
+
+  if (!session) {
+    return (
+      <LoginScreen
+        errorMessage={errorMessage}
+        isLoading={loading}
+        onLogin={handleLogin}
+      />
+    );
   }
 
   return (
@@ -162,15 +208,27 @@ function App() {
 
           <h1>Find your next tiny best friend.</h1>
           <p>
-            Browse pets currently available in this merchant store. Purchase one
-            instantly or collect a few in your cart and checkout together.
+            Browsing store <strong>{session.storeId}</strong> as{" "}
+            <strong>{session.username}</strong>. Purchase one instantly or
+            collect a few in your cart and checkout together.
           </p>
         </div>
 
-        <button className="refresh-button" onClick={loadPets} disabled={loading}>
-          <RefreshCcw size={17} />
-          Refresh
-        </button>
+        <div className="hero-actions">
+          <button
+            className="refresh-button"
+            onClick={() => loadPets(session)}
+            disabled={loading}
+          >
+            <RefreshCcw size={17} />
+            Refresh
+          </button>
+
+          <button className="refresh-button" onClick={handleLogout}>
+            <LogOut size={17} />
+            Logout
+          </button>
+        </div>
       </section>
 
       {errorMessage && (

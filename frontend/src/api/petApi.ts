@@ -1,7 +1,6 @@
 import { graphqlRequest } from "./graphqlClient";
+import type { CustomerSession } from "../types/auth";
 import type { Pet } from "../types/pet";
-
-const STORE_ID = import.meta.env.VITE_STORE_ID as string;
 
 type StorePetsResponse = {
   storePets: Pet[];
@@ -36,7 +35,9 @@ const PET_FIELDS = `
   purchasedAt
 `;
 
-export async function fetchAvailablePets(): Promise<Pet[]> {
+export async function fetchAvailablePets(
+  session: CustomerSession
+): Promise<Pet[]> {
   const operation = `
     query StorePets($storeId: ID!) {
       storePets(storeId: $storeId) {
@@ -45,14 +46,17 @@ export async function fetchAvailablePets(): Promise<Pet[]> {
     }
   `;
 
-  const data = await graphqlRequest<StorePetsResponse>(operation, {
-    storeId: STORE_ID,
+  const data = await graphqlRequest<StorePetsResponse>(session, operation, {
+    storeId: session.storeId,
   });
 
   return data.storePets;
 }
 
-export async function purchasePet(petId: string): Promise<Pet> {
+export async function purchasePet(
+  session: CustomerSession,
+  petId: string
+): Promise<Pet> {
   const operation = `
     mutation PurchasePet($petId: ID!) {
       purchasePet(petId: $petId) {
@@ -65,7 +69,7 @@ export async function purchasePet(petId: string): Promise<Pet> {
     }
   `;
 
-  const data = await graphqlRequest<PurchasePetResponse>(operation, {
+  const data = await graphqlRequest<PurchasePetResponse>(session, operation, {
     petId,
   });
 
@@ -76,7 +80,10 @@ export async function purchasePet(petId: string): Promise<Pet> {
   return data.purchasePet.pet;
 }
 
-export async function checkoutCart(petIds: string[]): Promise<Pet[]> {
+export async function checkoutCart(
+  session: CustomerSession,
+  petIds: string[]
+): Promise<Pet[]> {
   const operation = `
     mutation CheckoutCart($petIds: [ID!]!) {
       checkoutCart(petIds: $petIds) {
@@ -90,7 +97,7 @@ export async function checkoutCart(petIds: string[]): Promise<Pet[]> {
     }
   `;
 
-  const data = await graphqlRequest<CheckoutCartResponse>(operation, {
+  const data = await graphqlRequest<CheckoutCartResponse>(session, operation, {
     petIds,
   });
 
