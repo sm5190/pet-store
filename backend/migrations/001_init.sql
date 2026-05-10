@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 CREATE TABLE IF NOT EXISTS stores (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -5,7 +7,7 @@ CREATE TABLE IF NOT EXISTS stores (
 );
 
 CREATE TABLE IF NOT EXISTS pets (
-    id TEXT PRIMARY KEY,
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
     store_id TEXT NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     species TEXT NOT NULL CHECK (species IN ('CAT', 'DOG', 'FROG')),

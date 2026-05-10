@@ -50,4 +50,22 @@ type Mutation {
   removePet(id: ID!): Boolean!
   purchasePet(petId: ID!): PurchaseResult!
   checkoutCart(petIds: [ID!]!): CheckoutResult!
+  signupCustomer(input: SignupCustomerInput!): AuthPayload!
+}
+
+
+enum UserRole {
+  MERCHANT
+  CUSTOMER
+}
+
+input SignupCustomerInput {
+  username: String!
+  password: String!
+  storeId: ID!
+}
+
+type AuthPayload {
+  success: Boolean!
+  message: String!
 }

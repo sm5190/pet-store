@@ -1,121 +1,115 @@
 package auth
 
 import (
+	"bytes"
 	"context"
-	"crypto/subtle"
-	"errors"
+	"encoding/json"
+	"io"
 	"net/http"
-	"os"
+	"strings"
+
+	"pet-store/backend/internal/store"
 )
 
-type Role string
-
-const (
-	RoleMerchant Role = "MERCHANT"
-	RoleCustomer Role = "CUSTOMER"
-)
-
-type Principal struct {
-	Username string
-	Role     Role
-	StoreID  string
-}
-
-type Credential struct {
-	Username string
-	Password string
-	Role     Role
-	StoreID  string
+type UserAuthenticator interface {
+	Authenticate(ctx context.Context, username, password string) (*store.User, error)
 }
 
 type contextKey string
 
-const principalKey contextKey = "principal"
+const authenticatedUserKey contextKey = "authenticatedUser"
 
-func LoadCredentialsFromEnv() []Credential {
-	return []Credential{
-		{
-			Username: getEnv("MERCHANT1_USERNAME", "merchant1"),
-			Password: getEnv("MERCHANT1_PASSWORD", "merchant1pass"),
-			Role:     RoleMerchant,
-			StoreID:  getEnv("MERCHANT1_STORE_ID", "store_1"),
-		},
-		{
-			Username: getEnv("MERCHANT2_USERNAME", "merchant2"),
-			Password: getEnv("MERCHANT2_PASSWORD", "merchant2pass"),
-			Role:     RoleMerchant,
-			StoreID:  getEnv("MERCHANT2_STORE_ID", "store_2"),
-		},
-		{
-			Username: getEnv("CUSTOMER1_USERNAME", "customer1"),
-			Password: getEnv("CUSTOMER1_PASSWORD", "customer1pass"),
-			Role:     RoleCustomer,
-			StoreID:  "",
-		},
-	}
+type graphQLRequest struct {
+	Query string `json:"query"`
 }
 
-func Middleware(credentials []Credential, next http.Handler) http.Handler {
+func Middleware(userStore UserAuthenticator, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		username, password, ok := r.BasicAuth()
-		if !ok {
-			unauthorized(w)
+		if r.Method == http.MethodOptions {
+			next.ServeHTTP(w, r)
 			return
 		}
 
-		for _, cred := range credentials {
-			usernameMatch := subtle.ConstantTimeCompare([]byte(username), []byte(cred.Username)) == 1
-			passwordMatch := subtle.ConstantTimeCompare([]byte(password), []byte(cred.Password)) == 1
-
-			if usernameMatch && passwordMatch {
-				principal := &Principal{
-					Username: cred.Username,
-					Role:     cred.Role,
-					StoreID:  cred.StoreID,
-				}
-
-				ctx := context.WithValue(r.Context(), principalKey, principal)
-				next.ServeHTTP(w, r.WithContext(ctx))
-				return
-			}
+		isSignup, err := isSignupCustomerRequest(r)
+		if err != nil {
+			http.Error(w, "invalid request body", http.StatusBadRequest)
+			return
 		}
 
-		unauthorized(w)
+		if isSignup {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		username, password, ok := r.BasicAuth()
+		if !ok {
+			writeUnauthorized(w)
+			return
+		}
+
+		user, err := userStore.Authenticate(r.Context(), username, password)
+		if err != nil {
+			writeUnauthorized(w)
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), authenticatedUserKey, user)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
-func FromContext(ctx context.Context) (*Principal, bool) {
-	principal, ok := ctx.Value(principalKey).(*Principal)
-	return principal, ok
+func UserFromContext(ctx context.Context) (*store.User, bool) {
+	user, ok := ctx.Value(authenticatedUserKey).(*store.User)
+	return user, ok
 }
 
-func RequireMerchant(ctx context.Context) (*Principal, error) {
-	principal, ok := FromContext(ctx)
-	if !ok || principal.Role != RoleMerchant {
-		return nil, ErrForbidden
+func RequireMerchant(ctx context.Context) (*store.User, bool) {
+	user, ok := UserFromContext(ctx)
+	if !ok {
+		return nil, false
 	}
-	return principal, nil
-}
 
-func RequireCustomer(ctx context.Context) (*Principal, error) {
-	principal, ok := FromContext(ctx)
-	if !ok || principal.Role != RoleCustomer {
-		return nil, ErrForbidden
+	if user.Role != store.RoleMerchant {
+		return nil, false
 	}
-	return principal, nil
+
+	return user, true
 }
 
-func unauthorized(w http.ResponseWriter) {
-	w.Header().Set("WWW-Authenticate", `Basic realm="pet-store"`)
+func RequireCustomer(ctx context.Context) (*store.User, bool) {
+	user, ok := UserFromContext(ctx)
+	if !ok {
+		return nil, false
+	}
+
+	if user.Role != store.RoleCustomer {
+		return nil, false
+	}
+
+	return user, true
+}
+
+func isSignupCustomerRequest(r *http.Request) (bool, error) {
+	if r.Method != http.MethodPost {
+		return false, nil
+	}
+
+	bodyBytes, err := io.ReadAll(r.Body)
+	if err != nil {
+		return false, err
+	}
+
+	r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+
+	var body graphQLRequest
+	if err := json.Unmarshal(bodyBytes, &body); err != nil {
+		return false, nil
+	}
+
+	return strings.Contains(body.Query, "signupCustomer"), nil
+}
+
+func writeUnauthorized(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", `Basic realm="Pet Store"`)
 	http.Error(w, "unauthorized", http.StatusUnauthorized)
 }
-
-func getEnv(key string, fallback string) string {
-	value := os.Getenv(key)
-	if value == "" {
-		return fallback
-	}
-	return value
-}
-
-var ErrForbidden = errors.New("forbidden: insufficient permissions")

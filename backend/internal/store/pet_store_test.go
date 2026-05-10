@@ -6,7 +6,6 @@ import (
 
 	"pet-store/backend/internal/models"
 )
-
 func TestValidateCreatePetInput(t *testing.T) {
 	tests := []struct {
 		name    string

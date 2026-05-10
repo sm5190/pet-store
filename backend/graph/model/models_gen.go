@@ -10,6 +10,11 @@ import (
 	"time"
 )
 
+type AuthPayload struct {
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+}
+
 type CheckoutResult struct {
 	Success             bool     `json:"success"`
 	Message             string   `json:"message"`
@@ -47,6 +52,12 @@ type PurchaseResult struct {
 }
 
 type Query struct {
+}
+
+type SignupCustomerInput struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+	StoreID  string `json:"storeId"`
 }
 
 type Species string
@@ -101,6 +112,61 @@ func (e *Species) UnmarshalJSON(b []byte) error {
 }
 
 func (e Species) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type UserRole string
+
+const (
+	UserRoleMerchant UserRole = "MERCHANT"
+	UserRoleCustomer UserRole = "CUSTOMER"
+)
+
+var AllUserRole = []UserRole{
+	UserRoleMerchant,
+	UserRoleCustomer,
+}
+
+func (e UserRole) IsValid() bool {
+	switch e {
+	case UserRoleMerchant, UserRoleCustomer:
+		return true
+	}
+	return false
+}
+
+func (e UserRole) String() string {
+	return string(e)
+}
+
+func (e *UserRole) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = UserRole(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid UserRole", str)
+	}
+	return nil
+}
+
+func (e UserRole) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *UserRole) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e UserRole) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

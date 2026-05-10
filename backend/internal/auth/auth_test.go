@@ -1,96 +1,253 @@
 package auth
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"pet-store/backend/internal/store"
 )
 
-func TestMiddlewareAcceptsValidCredentials(t *testing.T) {
-	credentials := []Credential{
-		{
-			Username: "merchant1",
-			Password: "merchant1pass",
-			Role:     RoleMerchant,
+type fakeUserStore struct {
+	user *store.User
+	err  error
+}
+
+func (f *fakeUserStore) Authenticate(ctx context.Context, username, password string) (*store.User, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+
+	return f.user, nil
+}
+
+func TestMiddlewareAllowsSignupCustomerWithoutBasicAuth(t *testing.T) {
+	userStore := &fakeUserStore{
+		err: errors.New("should not authenticate signup"),
+	}
+
+	nextCalled := false
+
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		nextCalled = true
+		w.WriteHeader(http.StatusOK)
+	})
+
+	handler := Middleware(userStore, next)
+
+	body := `{"query":"mutation { signupCustomer(input: { username: \"customer3\", password: \"customer3pass\", storeId: \"store_1\" }) { success message } }"}`
+
+	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if !nextCalled {
+		t.Fatal("expected next handler to be called for signupCustomer")
+	}
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", rec.Code)
+	}
+}
+
+func TestMiddlewareRejectsMissingBasicAuth(t *testing.T) {
+	userStore := &fakeUserStore{
+		user: &store.User{
+			Username: "customer1",
+			Role:     store.RoleCustomer,
 			StoreID:  "store_1",
 		},
 	}
 
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("next handler should not be called")
+	})
+
+	handler := Middleware(userStore, next)
+
+	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(`{"query":"query { storePets(storeId: \"store_1\") { id name } }"}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status 401, got %d", rec.Code)
+	}
+
+	if got := rec.Header().Get("WWW-Authenticate"); got == "" {
+		t.Fatal("expected WWW-Authenticate header to be set")
+	}
+}
+
+func TestMiddlewareRejectsInvalidBasicAuth(t *testing.T) {
+	userStore := &fakeUserStore{
+		err: errors.New("invalid username or password"),
+	}
+
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("next handler should not be called")
+	})
+
+	handler := Middleware(userStore, next)
+
+	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(`{"query":"query { storePets(storeId: \"store_1\") { id name } }"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetBasicAuth("customer1", "wrongpass")
+
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status 401, got %d", rec.Code)
+	}
+}
+
+func TestMiddlewareAddsAuthenticatedUserToContext(t *testing.T) {
+	expectedUser := &store.User{
+		Username: "customer1",
+		Role:     store.RoleCustomer,
+		StoreID:  "store_1",
+	}
+
+	userStore := &fakeUserStore{
+		user: expectedUser,
+	}
+
 	nextCalled := false
+
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		nextCalled = true
 
-		principal, ok := FromContext(r.Context())
+		user, ok := UserFromContext(r.Context())
 		if !ok {
-			t.Fatalf("expected principal in context")
+			t.Fatal("expected authenticated user in context")
 		}
 
-		if principal.Username != "merchant1" || principal.Role != RoleMerchant || principal.StoreID != "store_1" {
-			t.Fatalf("unexpected principal: %+v", principal)
+		if user.Username != expectedUser.Username {
+			t.Fatalf("expected username %q, got %q", expectedUser.Username, user.Username)
+		}
+
+		if user.Role != store.RoleCustomer {
+			t.Fatalf("expected role CUSTOMER, got %q", user.Role)
+		}
+
+		if user.StoreID != "store_1" {
+			t.Fatalf("expected store_1, got %q", user.StoreID)
 		}
 
 		w.WriteHeader(http.StatusOK)
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/query", nil)
-	req.SetBasicAuth("merchant1", "merchant1pass")
+	handler := Middleware(userStore, next)
+
+	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(`{"query":"query { storePets(storeId: \"store_1\") { id name } }"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetBasicAuth("customer1", "customer1pass")
 
 	rec := httptest.NewRecorder()
 
-	Middleware(credentials, next).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
+	handler.ServeHTTP(rec, req)
 
 	if !nextCalled {
-		t.Fatalf("expected next handler to be called")
+		t.Fatal("expected next handler to be called")
+	}
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", rec.Code)
 	}
 }
 
-func TestMiddlewareRejectsInvalidCredentials(t *testing.T) {
-	credentials := []Credential{
-		{
-			Username: "merchant1",
-			Password: "merchant1pass",
-			Role:     RoleMerchant,
-			StoreID:  "store_1",
-		},
-	}
-
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatalf("next should not be called")
+func TestRequireMerchant(t *testing.T) {
+	ctx := context.WithValue(context.Background(), authenticatedUserKey, &store.User{
+		Username: "merchant1",
+		Role:     store.RoleMerchant,
+		StoreID:  "store_1",
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/query", nil)
-	req.SetBasicAuth("merchant1", "wrong-password")
+	user, ok := RequireMerchant(ctx)
+	if !ok {
+		t.Fatal("expected merchant role to be accepted")
+	}
 
-	rec := httptest.NewRecorder()
-
-	Middleware(credentials, next).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401, got %d", rec.Code)
+	if user.Username != "merchant1" {
+		t.Fatalf("expected merchant1, got %q", user.Username)
 	}
 }
 
 func TestRequireMerchantRejectsCustomer(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/query", nil)
-	req.SetBasicAuth("customer1", "customer1pass")
-
-	credentials := []Credential{
-		{
-			Username: "customer1",
-			Password: "customer1pass",
-			Role:     RoleCustomer,
-		},
-	}
-
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := RequireMerchant(r.Context()); err == nil {
-			t.Fatalf("expected customer to be rejected by RequireMerchant")
-		}
+	ctx := context.WithValue(context.Background(), authenticatedUserKey, &store.User{
+		Username: "customer1",
+		Role:     store.RoleCustomer,
+		StoreID:  "store_1",
 	})
 
-	Middleware(credentials, next).ServeHTTP(httptest.NewRecorder(), req)
+	_, ok := RequireMerchant(ctx)
+	if ok {
+		t.Fatal("expected customer role to be rejected by RequireMerchant")
+	}
+}
+
+func TestRequireCustomer(t *testing.T) {
+	ctx := context.WithValue(context.Background(), authenticatedUserKey, &store.User{
+		Username: "customer1",
+		Role:     store.RoleCustomer,
+		StoreID:  "store_1",
+	})
+
+	user, ok := RequireCustomer(ctx)
+	if !ok {
+		t.Fatal("expected customer role to be accepted")
+	}
+
+	if user.Username != "customer1" {
+		t.Fatalf("expected customer1, got %q", user.Username)
+	}
+}
+
+func TestRequireCustomerRejectsMerchant(t *testing.T) {
+	ctx := context.WithValue(context.Background(), authenticatedUserKey, &store.User{
+		Username: "merchant1",
+		Role:     store.RoleMerchant,
+		StoreID:  "store_1",
+	})
+
+	_, ok := RequireCustomer(ctx)
+	if ok {
+		t.Fatal("expected merchant role to be rejected by RequireCustomer")
+	}
+}
+
+func TestSignupDetectionRestoresRequestBody(t *testing.T) {
+	body := `{"query":"mutation { signupCustomer(input: { username: \"customer3\", password: \"customer3pass\", storeId: \"store_1\" }) { success message } }"}`
+
+	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+
+	isSignup, err := isSignupCustomerRequest(req)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !isSignup {
+		t.Fatal("expected signupCustomer request to be detected")
+	}
+
+	buffer := make([]byte, len(body))
+	n, err := req.Body.Read(buffer)
+	if err != nil {
+		t.Fatalf("expected body to be restored, got error: %v", err)
+	}
+
+	if string(buffer[:n]) != body {
+		t.Fatalf("expected restored body %q, got %q", body, string(buffer[:n]))
+	}
 }

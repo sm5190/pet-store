@@ -2,7 +2,8 @@ package graph
 
 import "pet-store/backend/internal/store"
 
-// Resolver is the GraphQL dependency container.
+// Resolver holds application services used by GraphQL resolvers.
 type Resolver struct {
-	PetStore *store.PetStore
+	PetStore  *store.PetStore
+	UserStore *store.UserStore
 }

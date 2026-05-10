@@ -57,35 +57,42 @@ func setupTestServer(t *testing.T) *httptest.Server {
 		t.Fatalf("clean pets table: %v", err)
 	}
 
+	if _, err := pool.Exec(context.Background(), "DELETE FROM users"); err != nil {
+		t.Fatalf("clean users table: %v", err)
+	}
+
 	petStore := store.NewPetStore(pool)
+	userStore := store.NewUserStore(pool)
+
+	seedTestUser(t, userStore, "merchant1", "merchant1pass", store.RoleMerchant, "store_1")
+	seedTestUser(t, userStore, "merchant2", "merchant2pass", store.RoleMerchant, "store_2")
+	seedTestUser(t, userStore, "customer1", "customer1pass", store.RoleCustomer, "store_1")
+	seedTestUser(t, userStore, "customer2", "customer2pass", store.RoleCustomer, "store_2")
 
 	srv := handler.NewDefaultServer(graph.NewExecutableSchema(graph.Config{
 		Resolvers: &graph.Resolver{
-			PetStore: petStore,
+			PetStore:  petStore,
+			UserStore: userStore,
 		},
 	}))
 
-	credentials := []auth.Credential{
-		{
-			Username: "merchant1",
-			Password: "merchant1pass",
-			Role:     auth.RoleMerchant,
-			StoreID:  "store_1",
-		},
-		{
-			Username: "merchant2",
-			Password: "merchant2pass",
-			Role:     auth.RoleMerchant,
-			StoreID:  "store_2",
-		},
-		{
-			Username: "customer1",
-			Password: "customer1pass",
-			Role:     auth.RoleCustomer,
-		},
-	}
+	return httptest.NewServer(auth.Middleware(userStore, srv))
+}
 
-	return httptest.NewServer(auth.Middleware(credentials, srv))
+func seedTestUser(
+	t *testing.T,
+	userStore *store.UserStore,
+	username string,
+	password string,
+	role store.UserRole,
+	storeID string,
+) {
+	t.Helper()
+
+	_, err := userStore.CreateUser(context.Background(), username, password, role, storeID)
+	if err != nil {
+		t.Fatalf("seed test user %s: %v", username, err)
+	}
 }
 
 func postGraphQL(t *testing.T, serverURL string, username string, password string, query string) graphQLResponse {
@@ -104,7 +111,10 @@ func postGraphQL(t *testing.T, serverURL string, username string, password strin
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-	req.SetBasicAuth(username, password)
+
+	if username != "" || password != "" {
+		req.SetBasicAuth(username, password)
+	}
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -187,6 +197,46 @@ func TestMerchantCanCreatePet(t *testing.T) {
 	}
 }
 
+func TestSignupCustomerWorksWithoutBasicAuth(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	resp := postGraphQL(t, server.URL, "", "", `
+		mutation {
+			signupCustomer(input: {
+				username: "newcustomer"
+				password: "newcustomerpass"
+				storeId: "store_1"
+			}) {
+				success
+				message
+			}
+		}
+	`)
+
+	if len(resp.Errors) > 0 {
+		t.Fatalf("expected no GraphQL errors, got %+v", resp.Errors)
+	}
+
+	payload := resp.Data["signupCustomer"].(map[string]any)
+	if payload["success"] != true {
+		t.Fatalf("expected signup success=true, got %+v", payload)
+	}
+
+	storeResp := postGraphQL(t, server.URL, "newcustomer", "newcustomerpass", `
+		query {
+			storePets(storeId: "store_1") {
+				id
+				name
+			}
+		}
+	`)
+
+	if len(storeResp.Errors) > 0 {
+		t.Fatalf("expected new customer to authenticate, got %+v", storeResp.Errors)
+	}
+}
+
 func TestCustomerCannotCallMerchantQuery(t *testing.T) {
 	server := setupTestServer(t)
 	defer server.Close()
@@ -220,6 +270,24 @@ func TestMerchantCannotCallCustomerQuery(t *testing.T) {
 
 	if len(resp.Errors) == 0 {
 		t.Fatalf("expected forbidden error")
+	}
+}
+
+func TestCustomerCannotAccessAnotherStore(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	resp := postGraphQL(t, server.URL, "customer1", "customer1pass", `
+		query {
+			storePets(storeId: "store_2") {
+				id
+				name
+			}
+		}
+	`)
+
+	if len(resp.Errors) == 0 {
+		t.Fatalf("expected cross-store customer access error")
 	}
 }
 
@@ -264,6 +332,11 @@ func TestPurchaseRemovesPetFromAvailableList(t *testing.T) {
 		t.Fatalf("purchase errors: %+v", purchaseResp.Errors)
 	}
 
+	purchasePet := purchaseResp.Data["purchasePet"].(map[string]any)
+	if purchasePet["success"] != true {
+		t.Fatalf("expected purchase success=true, got %+v", purchasePet)
+	}
+
 	availableResp := postGraphQL(t, server.URL, "merchant1", "merchant1pass", `
 		query {
 			availablePets {
@@ -280,6 +353,35 @@ func TestPurchaseRemovesPetFromAvailableList(t *testing.T) {
 	availablePets := availableResp.Data["availablePets"].([]any)
 	if len(availablePets) != 0 {
 		t.Fatalf("expected no available pets, got %+v", availablePets)
+	}
+}
+
+func TestCustomerCannotPurchasePetFromAnotherStore(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	petID := mustCreatePet(t, server.URL, "merchant2", "merchant2pass", "OtherStorePet", "DOG")
+
+	purchaseResp := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
+		mutation {
+			purchasePet(petId: "%s") {
+				success
+				message
+				pet {
+					id
+					name
+				}
+			}
+		}
+	`, petID))
+
+	if len(purchaseResp.Errors) > 0 {
+		t.Fatalf("purchase should return data-level failure, got errors: %+v", purchaseResp.Errors)
+	}
+
+	purchasePet := purchaseResp.Data["purchasePet"].(map[string]any)
+	if purchasePet["success"] != false {
+		t.Fatalf("expected cross-store purchase success=false, got %+v", purchasePet)
 	}
 }
 
@@ -308,6 +410,11 @@ func TestCheckoutReturnsUnavailablePetNames(t *testing.T) {
 		t.Fatalf("first checkout errors: %+v", firstCheckout.Errors)
 	}
 
+	checkoutCart := firstCheckout.Data["checkoutCart"].(map[string]any)
+	if checkoutCart["success"] != true {
+		t.Fatalf("expected first checkout success=true, got %+v", checkoutCart)
+	}
+
 	secondCheckout := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
 		mutation {
 			checkoutCart(petIds: ["%s", "%s"]) {
@@ -326,13 +433,13 @@ func TestCheckoutReturnsUnavailablePetNames(t *testing.T) {
 		t.Fatalf("second checkout should return data-level unavailable names, got errors: %+v", secondCheckout.Errors)
 	}
 
-	checkoutCart := secondCheckout.Data["checkoutCart"].(map[string]any)
+	secondResult := secondCheckout.Data["checkoutCart"].(map[string]any)
 
-	if checkoutCart["success"] != false {
-		t.Fatalf("expected checkout success=false, got %+v", checkoutCart["success"])
+	if secondResult["success"] != false {
+		t.Fatalf("expected checkout success=false, got %+v", secondResult["success"])
 	}
 
-	unavailable := checkoutCart["unavailablePetNames"].([]any)
+	unavailable := secondResult["unavailablePetNames"].([]any)
 	if len(unavailable) != 2 {
 		t.Fatalf("expected 2 unavailable pet names, got %+v", unavailable)
 	}

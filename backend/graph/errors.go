@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"log"
 
-	"pet-store/backend/internal/auth"
 	"pet-store/backend/internal/store"
 )
+
+var ErrForbidden = errors.New("forbidden")
 
 func userFacingError(err error) error {
 	if err == nil {
@@ -15,7 +16,7 @@ func userFacingError(err error) error {
 	}
 
 	switch {
-	case errors.Is(err, auth.ErrForbidden):
+	case errors.Is(err, ErrForbidden):
 		return fmt.Errorf("forbidden: insufficient permissions")
 
 	case errors.Is(err, store.ErrInvalidInput):

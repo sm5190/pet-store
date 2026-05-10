@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"pet-store/backend/graph/model"
@@ -12,10 +13,11 @@ import (
 	"pet-store/backend/internal/store"
 )
 
+// CreatePet is the resolver for the createPet field.
 func (r *mutationResolver) CreatePet(ctx context.Context, input model.CreatePetInput) (*model.Pet, error) {
-	principal, err := auth.RequireMerchant(ctx)
-	if err != nil {
-		return nil, err
+	principal, ok := auth.RequireMerchant(ctx)
+	if !ok {
+		return nil, userFacingError(ErrForbidden)
 	}
 
 	pet, err := r.PetStore.CreatePet(ctx, principal.StoreID, internalmodels.CreatePetInput{
@@ -26,42 +28,38 @@ func (r *mutationResolver) CreatePet(ctx context.Context, input model.CreatePetI
 		Description: input.Description,
 	})
 	if err != nil {
-		return nil, err
+		return nil, userFacingError(err)
 	}
 
 	return toGraphPet(*pet), nil
 }
 
+// RemovePet is the resolver for the removePet field.
 func (r *mutationResolver) RemovePet(ctx context.Context, id string) (bool, error) {
-	principal, err := auth.RequireMerchant(ctx)
-	if err != nil {
-		return false, err
+	principal, ok := auth.RequireMerchant(ctx)
+	if !ok {
+		return false, userFacingError(ErrForbidden)
 	}
 
-	err = r.PetStore.RemovePet(ctx, principal.StoreID, id)
-	if err != nil {
-		if errors.Is(err, store.ErrPetNotFound) {
-			return false, fmt.Errorf("pet not found or already removed")
-		}
-		if errors.Is(err, store.ErrCannotRemoveSold) {
-			return false, fmt.Errorf("cannot remove pet because it has already been purchased")
-		}
-		if errors.Is(err, store.ErrCannotRemoveStore) {
-			return false, fmt.Errorf("cannot remove pet from another store")
-		}
-		return false, err
+	if err := r.PetStore.RemovePet(ctx, principal.StoreID, id); err != nil {
+		return false, userFacingError(err)
 	}
 
 	return true, nil
 }
 
+// PurchasePet is the resolver for the purchasePet field.
 func (r *mutationResolver) PurchasePet(ctx context.Context, petID string) (*model.PurchaseResult, error) {
-	_, err := auth.RequireCustomer(ctx)
-	if err != nil {
-		return nil, err
+	principal, ok := auth.RequireCustomer(ctx)
+	if !ok {
+		return &model.PurchaseResult{
+			Success: false,
+			Message: "Customer access required.",
+			Pet:     nil,
+		}, nil
 	}
 
-	pet, err := r.PetStore.PurchasePet(ctx, petID)
+	pet, err := r.PetStore.PurchasePet(ctx, principal.StoreID, petID)
 	if err != nil {
 		if errors.Is(err, store.ErrPetNotFound) {
 			return &model.PurchaseResult{
@@ -70,6 +68,7 @@ func (r *mutationResolver) PurchasePet(ctx context.Context, petID string) (*mode
 				Pet:     nil,
 			}, nil
 		}
+
 		if errors.Is(err, store.ErrPetUnavailable) {
 			return &model.PurchaseResult{
 				Success: false,
@@ -77,7 +76,12 @@ func (r *mutationResolver) PurchasePet(ctx context.Context, petID string) (*mode
 				Pet:     nil,
 			}, nil
 		}
-		return nil, err
+
+		return &model.PurchaseResult{
+			Success: false,
+			Message: userFacingError(err).Error(),
+			Pet:     nil,
+		}, nil
 	}
 
 	return &model.PurchaseResult{
@@ -87,21 +91,32 @@ func (r *mutationResolver) PurchasePet(ctx context.Context, petID string) (*mode
 	}, nil
 }
 
-func (r *mutationResolver) CheckoutCart(ctx context.Context, petIds []string) (*model.CheckoutResult, error) {
-	_, err := auth.RequireCustomer(ctx)
-	if err != nil {
-		return nil, err
+// CheckoutCart is the resolver for the checkoutCart field.
+func (r *mutationResolver) CheckoutCart(ctx context.Context, petIDs []string) (*model.CheckoutResult, error) {
+	principal, ok := auth.RequireCustomer(ctx)
+	if !ok {
+		return &model.CheckoutResult{
+			Success:             false,
+			Message:             "Customer access required.",
+			PurchasedPets:       []*model.Pet{},
+			UnavailablePetNames: []string{},
+		}, nil
 	}
 
-	result, err := r.PetStore.CheckoutCart(ctx, petIds)
+	result, err := r.PetStore.CheckoutCart(ctx, principal.StoreID, petIDs)
 	if err != nil {
-		return nil, err
+		return &model.CheckoutResult{
+			Success:             false,
+			Message:             userFacingError(err).Error(),
+			PurchasedPets:       []*model.Pet{},
+			UnavailablePetNames: []string{},
+		}, nil
 	}
 
 	if len(result.UnavailablePetNames) > 0 {
 		return &model.CheckoutResult{
 			Success:             false,
-			Message:             fmt.Sprintf("Some pets are no longer available: %s.", joinNames(result.UnavailablePetNames)),
+			Message:             fmt.Sprintf("Some pets are no longer available: %s.", strings.Join(result.UnavailablePetNames, ", ")),
 			PurchasedPets:       []*model.Pet{},
 			UnavailablePetNames: result.UnavailablePetNames,
 		}, nil
@@ -115,51 +130,80 @@ func (r *mutationResolver) CheckoutCart(ctx context.Context, petIds []string) (*
 	}, nil
 }
 
-func (r *queryResolver) AvailablePets(ctx context.Context) ([]*model.Pet, error) {
-	principal, err := auth.RequireMerchant(ctx)
+// SignupCustomer is the resolver for the signupCustomer field.
+func (r *mutationResolver) SignupCustomer(ctx context.Context, input model.SignupCustomerInput) (*model.AuthPayload, error) {
+	_, err := r.UserStore.CreateCustomer(ctx, input.Username, input.Password, input.StoreID)
 	if err != nil {
-		return nil, err
+		return &model.AuthPayload{
+			Success: false,
+			Message: err.Error(),
+		}, nil
+	}
+
+	return &model.AuthPayload{
+		Success: true,
+		Message: "Customer account created successfully.",
+	}, nil
+}
+
+// AvailablePets is the resolver for the availablePets field.
+func (r *queryResolver) AvailablePets(ctx context.Context) ([]*model.Pet, error) {
+	principal, ok := auth.RequireMerchant(ctx)
+	if !ok {
+		return nil, userFacingError(ErrForbidden)
 	}
 
 	pets, err := r.PetStore.AvailablePets(ctx, principal.StoreID)
 	if err != nil {
-		return nil, err
+		return nil, userFacingError(err)
 	}
 
 	return toGraphPets(pets), nil
 }
 
+// SoldPets is the resolver for the soldPets field.
 func (r *queryResolver) SoldPets(ctx context.Context, startDate time.Time, endDate time.Time) ([]*model.Pet, error) {
-	principal, err := auth.RequireMerchant(ctx)
-	if err != nil {
-		return nil, err
+	principal, ok := auth.RequireMerchant(ctx)
+	if !ok {
+		return nil, userFacingError(ErrForbidden)
 	}
 
 	pets, err := r.PetStore.SoldPets(ctx, principal.StoreID, startDate, endDate)
 	if err != nil {
-		return nil, err
+		return nil, userFacingError(err)
 	}
 
 	return toGraphPets(pets), nil
 }
 
+// StorePets is the resolver for the storePets field.
 func (r *queryResolver) StorePets(ctx context.Context, storeID string) ([]*model.Pet, error) {
-	_, err := auth.RequireCustomer(ctx)
-	if err != nil {
-		return nil, err
+	principal, ok := auth.RequireCustomer(ctx)
+	if !ok {
+		return nil, userFacingError(ErrForbidden)
+	}
+
+	if principal.StoreID != storeID {
+		return nil, fmt.Errorf("customers can only access their assigned store")
 	}
 
 	pets, err := r.PetStore.StorePets(ctx, storeID)
 	if err != nil {
-		return nil, err
+		return nil, userFacingError(err)
 	}
 
 	return toGraphPets(pets), nil
 }
 
-func (r *Resolver) Mutation() MutationResolver { return &mutationResolver{r} }
+// Mutation returns MutationResolver implementation.
+func (r *Resolver) Mutation() MutationResolver {
+	return &mutationResolver{r}
+}
 
-func (r *Resolver) Query() QueryResolver { return &queryResolver{r} }
+// Query returns QueryResolver implementation.
+func (r *Resolver) Query() QueryResolver {
+	return &queryResolver{r}
+}
 
 type mutationResolver struct{ *Resolver }
 type queryResolver struct{ *Resolver }
