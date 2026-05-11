@@ -54,7 +54,8 @@ func main() {
 		INSERT INTO stores (id, name)
 		VALUES
 			('store_1', 'Pet Store One'),
-			('store_2', 'Pet Store Two')
+			('store_2', 'Pet Store Two'),
+			('store_3', 'Pet Store Three')
 		ON CONFLICT (id) DO NOTHING
 	`); err != nil {
 		log.Fatalf("seed stores failed: %v", err)
@@ -65,10 +66,12 @@ func main() {
 
 	seedUser(ctx, userStore, "merchant1", "merchant1pass", store.RoleMerchant, "GLOBAL")
 	seedUser(ctx, userStore, "merchant2", "merchant2pass", store.RoleMerchant, "GLOBAL")
+	seedUser(ctx, userStore, "merchant3", "merchant3pass", store.RoleMerchant, "GLOBAL")
 
 	seedMerchantStore(ctx, userStore, "merchant1", "store_1")
 	seedMerchantStore(ctx, userStore, "merchant1", "store_2")
 	seedMerchantStore(ctx, userStore, "merchant2", "store_2")
+	seedMerchantStore(ctx, userStore, "merchant3", "store_3")
 
 	seedUser(ctx, userStore, "customer1", "customer1pass", store.RoleCustomer, "GLOBAL")
 	seedUser(ctx, userStore, "customer2", "customer2pass", store.RoleCustomer, "GLOBAL")
@@ -170,6 +173,31 @@ func main() {
 			PictureURL:  "https://images.unsplash.com/photo-1495360010541-f48722b34f7d?w=900",
 			Description: "A calm senior cat with a royal personality and gentle manners.",
 		},
+
+			{
+		StoreID:     "store_3",
+		Name:        "Daisy",
+		Species:     models.SpeciesDog,
+		Age:         4,
+		PictureURL:  "https://images.unsplash.com/photo-1518717758536-85ae29035b6d?w=900",
+		Description: "A loving dog who enjoys companionship and relaxed evening walks.",
+	},
+	{
+		StoreID:     "store_3",
+		Name:        "Pickle",
+		Species:     models.SpeciesFrog,
+		Age:         1,
+		PictureURL:  "https://images.unsplash.com/photo-1550853024-fae8cd4be47f?w=900",
+		Description: "A tiny frog with a funny name and a peaceful personality.",
+	},
+	{
+		StoreID:     "store_3",
+		Name:        "Mocha",
+		Species:     models.SpeciesCat,
+		Age:         3,
+		PictureURL:  "https://images.unsplash.com/photo-1573865526739-10659fec78a5?w=900",
+		Description: "A warm and curious cat who loves cozy corners.",
+	},
 	}
 
 	for _, pet := range pets {
