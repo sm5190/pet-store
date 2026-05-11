@@ -10,7 +10,7 @@ RUN go mod download
 COPY . .
 
 RUN go build -o /app/petstore-backend ./server.go
-# RUN go build -o /app/seed-users ./cmd/seed
+RUN go build -o /app/seed-users ./cmd/seed
 
 FROM alpine:3.20
 
@@ -19,7 +19,7 @@ WORKDIR /app
 RUN apk add --no-cache ca-certificates
 
 COPY --from=builder /app/petstore-backend /app/petstore-backend
-# COPY --from=builder /app/seed-users /app/seed-users
+COPY --from=builder /app/seed-users /app/seed-users
 COPY --from=builder /app/migrations /app/migrations
 
 EXPOSE 8080
