@@ -2,195 +2,31 @@
 
 A local full-stack pet store application built for the Full Stack Pet Store Demo.
 
-The system allows merchants to manage pet listings through a GraphQL API, while customers can browse a merchant store, purchase pets instantly, add pets to a cart, and checkout. The backend is built with Go, GraphQL, PostgreSQL, and Docker Compose.
+The system includes:
 
-## Tech Stack
+- A Go GraphQL backend for merchant and customer operations
+- A PostgreSQL database for stores, users, merchant-store assignments, and pets
+- A React TypeScript frontend for the customer storefront
+- Docker Compose setup to run the full system locally
 
-### Backend
-- Go
-- gqlgen GraphQL server
-- PostgreSQL
+Merchants manage pet inventory through secured GraphQL API calls. Customers use the browser storefront to browse stores, view available pets, add pets to store-specific carts, sign in only when purchasing, and checkout.
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+Install:
+
+- Docker Desktop or Docker Engine
 - Docker Compose
-- Basic HTTP Authentication
 
-### Frontend
-- React with TypeScript
-- Vite
-
-Frontend implementation is planned under `frontend/`.
-
-## Challenge Alignment
-
-This project follows the core challenge requirements:
-
-- React TypeScript frontend
-- Go backend
-- GraphQL API, no REST product API
-- Local PostgreSQL database
-- Docker Compose based local infrastructure
-- Merchant API-only experience
-- Customer browser-based experience
-- Basic HTTP Authentication
-- Merchant/customer endpoint separation
-- Store-level pet isolation
-- Race-safe purchase and checkout handling
-
-The challenge requires a local, self-contained system with Docker-based infrastructure and no externally hosted services. It also requires merchant APIs, customer-facing browser behavior, Basic Auth, store isolation, and graceful handling of race conditions. 
-
-## Project Structure
-
-```text
-pet-store/
-  backend/
-    graph/
-      schema.graphqls
-      schema.resolvers.go
-      resolver.go
-      mapper.go
-      errors.go
-      model/
-      generated.go
-    internal/
-      auth/
-      config/
-      db/
-      middleware/
-      models/
-      store/
-    migrations/
-      001_init.sql
-    Dockerfile
-    .dockerignore
-    .env.example
-    go.mod
-    go.sum
-    server.go
-    integration_test.go
-  docker-compose.yml
-  README.md
-  ```
-
-  # Backend README
-
-## Backend Features
-
-The backend implements the GraphQL API for the Pet Store challenge.
-
-It supports:
-
-- Merchant pet listing management
-- Customer pet browsing and purchasing
-- Store-level merchant isolation
-- Basic HTTP Authentication
-- PostgreSQL persistence
-- Docker Compose local setup
-- Race-condition-safe purchasing
-- Input validation
-- Request logging
-- Graceful shutdown
+No local Go, Node.js, or PostgreSQL installation is required if you run the app through Docker Compose.
 
 ---
 
-## Merchant Features
-
-Merchants can use GraphQL API calls to:
-
-- Create pets for their store
-- Remove unsold pets from their store
-- Query available pets
-- Query sold pets within an inclusive time range
-
-Each merchant is scoped to their own store through Basic Auth credentials.
-
-A merchant cannot access or modify pets belonging to another merchant store.
-
----
-
-## Customer Features
-
-Customers can use GraphQL API calls to:
-
-- Query available pets for a specific merchant store
-- Purchase a single pet instantly
-- Checkout multiple pets from a cart
-- Receive human-readable errors when pets are no longer available
-
-The frontend exposes store-specific URLs such as:
-
-```text
-http://localhost:5173/stores/store_1
-http://localhost:5173/stores/store_2
-```
-
-The frontend passes the `storeId` from the URL into the GraphQL query.
-
----
-
-## Authentication
-
-The backend uses **Basic HTTP Authentication**, as required by the challenge.
-
-### Demo Credentials
-
-| Role | Username | Password | Store |
-|---|---|---|---|
-| Merchant | `merchant1` | `merchant1pass` | `store_1` |
-| Merchant | `merchant2` | `merchant2pass` | `store_2` |
-| Customer | `customer1` | `customer1pass` | N/A |
-
-### Auth Rules
-
-- Merchants can call merchant endpoints only.
-- Customers can call customer endpoints only.
-- Merchant 1 can only manage `store_1`.
-- Merchant 2 can only manage `store_2`.
-- Customers can browse public store listings by store ID.
-
----
-
-## Environment Variables
-
-The backend supports local environment configuration through:
-
-```text
-backend/.env
-```
-
-Create a local `.env` file from the example:
-
-```bash
-cd backend
-cp .env.example .env
-```
-
-Example:
-
-```env
-PORT=8080
-DATABASE_URL=postgres://petstore:petstore@localhost:5432/pet_store?sslmode=disable
-
-MERCHANT1_USERNAME=merchant1
-MERCHANT1_PASSWORD=merchant1pass
-MERCHANT1_STORE_ID=store_1
-
-MERCHANT2_USERNAME=merchant2
-MERCHANT2_PASSWORD=merchant2pass
-MERCHANT2_STORE_ID=store_2
-
-CUSTOMER1_USERNAME=customer1
-CUSTOMER1_PASSWORD=customer1pass
-```
-
-Important notes:
-
-- `backend/.env` is for local development only.
-- `backend/.env` should not be committed.
-- `backend/.env.example` is committed so graders can see the required variables.
-- Docker Compose passes environment variables directly to the backend container.
-
----
-
-## Running with Docker Compose
+## Run the Full System Locally
 
 From the project root:
 
@@ -198,411 +34,555 @@ From the project root:
 docker compose up --build
 ```
 
-Or run in detached mode:
+## Running Services
 
-```bash
-docker compose up --build -d
-```
+This starts three services:
 
-Check services:
+| Service | Description | URL |
+|---|---|---|
+| `db` | PostgreSQL database | `localhost:5432` |
+| `backend` | Go GraphQL API | `http://localhost:8080` |
+| `frontend` | React customer storefront | `http://localhost:5173` |
 
-```bash
-docker compose ps
-```
-
-Expected services:
+Open the customer frontend:
 
 ```text
-pet_store_postgres   Up (healthy)
-pet_store_backend    Up
+http://localhost:5173
 ```
 
-Backend GraphQL endpoint:
+Open the GraphQL playground:
+
+```text
+http://localhost:8080/
+```
+
+GraphQL API endpoint:
 
 ```text
 http://localhost:8080/query
 ```
 
-GraphQL playground:
+---
 
-```text
-http://localhost:8080/
+## Seed Demo Data
+
+After the containers are running, open a second terminal from the project root and run:
+
+```bash
+docker compose exec backend /app/seed-users
 ```
 
-Stop services:
+This creates demo data for:
+
+- Stores
+- Merchants
+- Customers
+- Merchant-store access assignments
+- Pets
+
+### Seeded Credentials
+
+| Role | Username | Password | Access |
+|---|---|---|---|
+| Merchant | `merchant1` | `merchant1pass` | `store_1`, `store_2` |
+| Merchant | `merchant2` | `merchant2pass` | `store_2` |
+| Merchant | `merchant3` | `merchant3pass` | `store_3` |
+| Customer | `customer1` | `customer1pass` | Global customer |
+| Customer | `customer2` | `customer2pass` | Global customer |
+
+After seeding, refresh:
+
+```text
+http://localhost:5173
+```
+
+You should see the available stores loaded dynamically from the backend.
+
+---
+
+## Stop the System
 
 ```bash
 docker compose down
 ```
 
-Reset database volume:
+---
+
+## Reset the Database
+
+To remove all containers and clear the PostgreSQL volume:
 
 ```bash
 docker compose down -v
 ```
 
----
-
-## Running Backend Locally Without Docker
-
-Start PostgreSQL through Docker Compose:
+Then rebuild and reseed:
 
 ```bash
-docker compose up -d postgres
+docker compose up --build -d
+docker compose exec backend /app/seed-users
 ```
 
-Run the backend locally:
+---
+
+## Quick Smoke Test
+
+After running and seeding the system, verify the backend with:
 
 ```bash
-cd backend
-cp .env.example .env
-go run server.go
+curl -H "Content-Type: application/json" \
+  -d '{"query":"query { publicStores { id name createdAt } }"}' \
+  http://localhost:8080/query
 ```
 
-The backend will run at:
+Expected result: the response should include seeded stores such as `store_1`, `store_2`, and `store_3`.
+
+Verify public pets for Store 3:
+
+```bash
+curl -H "Content-Type: application/json" \
+  -d '{"query":"query { publicStorePets(storeId: \"store_3\") { id name storeId species age } }"}' \
+  http://localhost:8080/query
+```
+
+Verify merchant access for Store 3:
+
+```bash
+curl -u merchant3:merchant3pass \
+  -H "Content-Type: application/json" \
+  -d '{"query":"query { availablePets(storeId: \"store_3\") { id name storeId species age } }"}' \
+  http://localhost:8080/query
+```
+
+Verify merchant isolation:
+
+```bash
+curl -u merchant3:merchant3pass \
+  -H "Content-Type: application/json" \
+  -d '{"query":"query { availablePets(storeId: \"store_1\") { id name } }"}' \
+  http://localhost:8080/query
+```
+
+Expected result:
 
 ```text
-http://localhost:8080/
+forbidden: insufficient permissions
 ```
+
 
 ---
 
-## Database
+## Tech Stack
 
-The backend uses PostgreSQL.
+### Backend
 
-Database connection in Docker Compose:
+| Area | Technology |
+|---|---|
+| Language | Go |
+| API | GraphQL with gqlgen |
+| Database | PostgreSQL |
+| Authentication | Basic HTTP Authentication |
+| Password Security | bcrypt password hashing |
+| Concurrency Safety | PostgreSQL transactions and row-level locking |
+| Containerization | Docker and Docker Compose |
 
-```text
-postgres://petstore:petstore@postgres:5432/pet_store?sslmode=disable
-```
+### Frontend
 
-Database connection for local `go run`:
-
-```text
-postgres://petstore:petstore@localhost:5432/pet_store?sslmode=disable
-```
-
-### Tables
-
-The backend uses the following tables:
-
-- `stores`
-- `pets`
-
-Migrations are located in:
-
-```text
-backend/migrations/001_init.sql
-```
-
-Migrations run automatically when the backend starts.
+| Area | Technology |
+|---|---|
+| Framework | React |
+| Language | TypeScript |
+| Build Tool | Vite |
+| API Access | GraphQL over HTTP using `fetch` |
+| State Persistence | Browser `localStorage` |
+| Styling | CSS |
 
 ---
 
-## Data Model
-
-### Store
-
-| Field |
-|---|
-| `id` |
-| `name` |
-| `created_at` |
-
-Seeded stores:
+## Project Structure
 
 ```text
-store_1
-store_2
-```
+pet-store/
+  backend/
+    cmd/
+      seed/
+        main.go                  # Seeds stores, users, merchant-store access, and pets
 
-### Pet
+    graph/
+      authorization.go           # Merchant-store authorization helper
+      errors.go                  # User-facing GraphQL error mapping
+      generated.go               # gqlgen generated server code
+      mapper.go                  # Converts internal models to GraphQL models
+      resolver.go                # Resolver dependencies
+      schema.graphqls            # GraphQL schema
+      schema.resolvers.go        # GraphQL resolver implementation
+      model/                     # gqlgen generated GraphQL models
 
-| Field |
-|---|
-| `id` |
-| `store_id` |
-| `name` |
-| `species` |
-| `age` |
-| `picture_url` |
-| `description` |
-| `created_at` |
-| `purchased_at` |
-| `deleted_at` |
+    internal/
+      auth/                      # Basic Auth middleware and role helpers
+      config/                    # Environment configuration
+      db/                        # PostgreSQL connection and migrations
+      middleware/                # HTTP middleware
+      models/                    # Internal domain models
+      store/                     # Database access layer
 
-Supported species values:
+    migrations/
+      001_init.sql
+      002_create_users.sql
+      003_set_pet_id_default.sql
+      004_create_merchant_stores.sql
 
-```text
-CAT
-DOG
-FROG
-```
+    Dockerfile
+    .dockerignore
+    .env.example
+    go.mod
+    go.sum
+    server.go
+    integration_test.go
 
-A pet is considered available when:
+  frontend/
+    src/
+      api/
+        authApi.ts               # Customer signup and login validation API calls
+        graphqlClient.ts         # Shared GraphQL request helper
+        petApi.ts                # Pet browsing, purchase, and checkout API calls
+        storeApi.ts              # Dynamic public store loading
 
-```sql
-purchased_at IS NULL
-AND deleted_at IS NULL
-```
+      components/
+        AuthModal.tsx            # Customer sign-in/sign-up modal
+        ConfirmPurchaseModal.tsx # Final order confirmation modal
+        EmptyState.tsx
+        Navbar.tsx
+        PetCard.tsx
+        StoreHome.tsx
 
-A pet is considered sold when:
+      types/
+        auth.ts
+        pet.ts
 
-```sql
-purchased_at IS NOT NULL
-```
+      App.tsx
+      index.css
+      main.tsx
 
-Removed pets are soft-deleted using:
+    Dockerfile
+    package.json
+    package-lock.json
+    vite.config.ts
 
-```text
-deleted_at
-```
+  docker-compose.yml
+  README.md
+  ```
+  ---
+
+  ## Main Application URLs
+
+After running the system with Docker Compose:
+
+| Page / Service | URL |
+|---|---|
+| Customer frontend | `http://localhost:5173` |
+| GraphQL playground | `http://localhost:8080/` |
+| GraphQL API endpoint | `http://localhost:8080/query` |
+| PostgreSQL database | `localhost:5432` |
 
 ---
 
-## GraphQL Schema
+## Main Demo Users
 
-Schema file:
-
-```text
-backend/graph/schema.graphqls
-```
-
----
-
-## GraphQL Queries
-
-### Query Available Pets for Merchant Store
-
-```graphql
-query {
-  availablePets {
-    id
-    storeId
-    name
-    species
-    age
-    pictureUrl
-    description
-    createdAt
-    purchasedAt
-  }
-}
-```
-
-### Query Sold Pets by Inclusive Time Range
-
-```graphql
-query {
-  soldPets(
-    startDate: "2024-01-01T00:00:00Z"
-    endDate: "2030-01-01T00:00:00Z"
-  ) {
-    id
-    storeId
-    name
-    species
-    age
-    purchasedAt
-  }
-}
-```
-
-### Query Customer Store Pets
-
-```graphql
-query {
-  storePets(storeId: "store_1") {
-    id
-    storeId
-    name
-    species
-    age
-    pictureUrl
-    description
-    createdAt
-    purchasedAt
-  }
-}
-```
+| Role | Username | Password | Notes |
+|---|---|---|---|
+| Merchant | `merchant1` | `merchant1pass` | Can manage `store_1` and `store_2` |
+| Merchant | `merchant2` | `merchant2pass` | Can manage `store_2` |
+| Merchant | `merchant3` | `merchant3pass` | Can manage `store_3` |
+| Customer | `customer1` | `customer1pass` | Can shop from any public store |
+| Customer | `customer2` | `customer2pass` | Can shop from any public store |
 
 ---
 
-## GraphQL Mutations
+## System Overview
 
-### Create Pet
+The application runs as three local services through Docker Compose:
 
-```graphql
-mutation {
-  createPet(input: {
-    name: "Milo"
-    species: CAT
-    age: 2
-    pictureUrl: "https://example.com/milo.jpg"
-    description: "A calm and friendly cat."
-  }) {
-    id
-    storeId
-    name
-    species
-    age
-  }
-}
+```mermaid
+flowchart LR
+    Frontend[React Frontend<br/>localhost:5173] -->|GraphQL HTTP| Backend[Go GraphQL Backend<br/>localhost:8080]
+    Backend -->|SQL| DB[(PostgreSQL<br/>localhost:5432)]
 ```
 
-### Remove Pet
+- Customers use the React frontend.
+- Merchants use GraphQL API calls through curl, Postman, or the GraphQL playground.
+- The backend handles authentication, authorization, store isolation, purchases, and checkout.
+- PostgreSQL stores users, stores, merchant-store assignments, and pets.
 
-```graphql
-mutation {
-  removePet(id: "PET_ID")
-}
+
+### Main User Flow
+
+```mermaid
+flowchart TD
+    A[Customer opens frontend] --> B[Stores load from publicStores]
+    B --> C[Customer selects a store]
+    C --> D[Available pets load from publicStorePets]
+    D --> E[Customer adds pets to cart]
+    E --> F[Customer clicks Buy Now or Checkout]
+    F --> G{Signed in?}
+    G -- No --> H[Show login/signup modal]
+    G -- Yes --> I[Show confirmation modal]
+    H --> I
+    I --> J[Call purchasePet or checkoutCart]
+    J --> K[Backend updates purchased_at]
+    K --> L[Frontend refreshes available pets]
+
+    M[Merchant sends GraphQL API request] --> N[Basic Auth]
+    N --> O{Assigned to store?}
+    O -- No --> P[Forbidden]
+    O -- Yes --> Q[Create, remove, query available, or query sold pets]
+
 ```
 
-### Purchase Pet
+### Data Model
 
-```graphql
-mutation {
-  purchasePet(petId: "PET_ID") {
-    success
-    message
-    pet {
-      id
-      name
-      purchasedAt
+```mermaid
+erDiagram
+    STORES ||--o{ PETS : owns
+    USERS ||--o{ MERCHANT_STORES : assigned
+    STORES ||--o{ MERCHANT_STORES : managed_by
+
+    STORES {
+        text id PK
+        text name
+        timestamptz created_at
     }
-  }
-}
-```
 
-### Checkout Cart
-
-```graphql
-mutation {
-  checkoutCart(petIds: ["PET_ID_1", "PET_ID_2"]) {
-    success
-    message
-    purchasedPets {
-      id
-      name
-      purchasedAt
+    USERS {
+        text username PK
+        text password_hash
+        text role
+        text store_id
+        timestamptz created_at
     }
-    unavailablePetNames
+
+    MERCHANT_STORES {
+        text merchant_username FK
+        text store_id FK
+        timestamptz created_at
+    }
+
+    PETS {
+        text id PK
+        text store_id FK
+        text name
+        text species
+        int age
+        text picture_url
+        text description
+        timestamptz created_at
+        timestamptz purchased_at
+        timestamptz deleted_at
+    }
+
+```
+
+### Race Condition Handling
+
+```mermaid
+sequenceDiagram
+    participant C1 as Customer 1
+    participant C2 as Customer 2
+    participant API as Backend
+    participant DB as PostgreSQL
+
+    C1->>API: purchasePet(storeId, petId)
+    C2->>API: purchasePet(storeId, petId)
+
+    API->>DB: SELECT pet FOR UPDATE
+    DB-->>API: pet available
+    API->>DB: UPDATE purchased_at
+    API-->>C1: success true
+
+    API->>DB: SELECT pet FOR UPDATE
+    DB-->>API: pet already purchased
+    API-->>C2: success false
+
+```
+This ensures only one request can purchase a pet. The losing request receives a human-readable unavailable message.
+
+---
+
+## Using the Customer Frontend
+
+Open the customer storefront:
+
+```text
+http://localhost:5173
+```
+
+The frontend is for customers. Merchant operations are done through GraphQL API calls.
+
+### Customer Flow
+
+1. Open `http://localhost:5173`.
+2. Select a store from the store dropdown.
+3. Browse available pets for that store.
+4. Add pets to the cart or click **Buy Now**.
+5. Sign in only when prompted for purchase or checkout.
+
+Demo customer:
+
+| Username | Password |
+|---|---|
+| `customer1` | `customer1pass` |
+
+6. Review the confirmation modal.
+7. Click **Confirm purchase**.
+8. Purchased pets are removed from the available list.
+
+---
+
+## Frontend Behavior
+
+- Stores are loaded dynamically from the backend.
+- Browsing stores and pets does not require login.
+- Buying and checkout require customer login.
+- Carts are grouped by store.
+- Session, selected store, and carts persist across refresh.
+- Signing out clears only the session, not the cart.
+- If a pet becomes unavailable before purchase, the app shows a human-readable error.
+
+---
+
+## Merchant API Requirements
+
+Merchant features are available through GraphQL API calls. Use merchant Basic Auth credentials when calling these operations.
+
+Example:
+
+```text
+merchant1:merchant1pass
+```
+
+Merchant access is store-scoped. A merchant can only manage stores assigned to them.
+
+---
+
+## 1. Create a Pet Listing
+
+Story covered: merchant can create a pet with name, species, age, picture, description, and created time.
+
+```bash
+curl -u merchant1:merchant1pass \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "mutation { createPet(storeId: \"store_1\", input: { name: \"DemoMilo\", species: CAT, age: 2, pictureUrl: \"https://example.com/milo.jpg\", description: \"A calm demo cat listed by merchant1.\" }) { id storeId name species age pictureUrl description createdAt purchasedAt } }"
+  }' \
+  http://localhost:8080/query
+```
+
+Expected response includes:
+
+- `id`
+- `storeId`
+- `name`
+- `species`
+- `age`
+- `pictureUrl`
+- `description`
+- `createdAt`
+- `purchasedAt`
+
+`purchasedAt` should be `null` when the pet is first created.
+
+---
+
+## 2. Remove an Unsold Pet
+
+Story covered: merchant can remove a pet from their store before it is purchased.
+
+Replace `PET_ID` with an ID from `createPet` or `availablePets`.
+
+```bash
+curl -u merchant1:merchant1pass \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "mutation { removePet(storeId: \"store_1\", id: \"PET_ID\") }"
+  }' \
+  http://localhost:8080/query
+```
+
+Expected success response:
+
+```json
+{
+  "data": {
+    "removePet": true
   }
 }
 ```
 
----
+If the pet has already been purchased, the API returns a human-readable error:
 
-## API Examples with curl
-
-### Merchant 1: Create Pet
-
-```bash
-curl -u merchant1:merchant1pass \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": "mutation { createPet(input: { name: \"Milo\", species: CAT, age: 2, pictureUrl: \"https://example.com/milo.jpg\", description: \"A calm and friendly cat.\" }) { id storeId name species age } }"
-  }' \
-  http://localhost:8080/query
-```
-
-### Merchant 1: Query Available Pets
-
-```bash
-curl -u merchant1:merchant1pass \
-  -H "Content-Type: application/json" \
-  -d '{"query":"query { availablePets { id storeId name species age purchasedAt } }"}' \
-  http://localhost:8080/query
-```
-
-### Customer: Query Store Pets
-
-```bash
-curl -u customer1:customer1pass \
-  -H "Content-Type: application/json" \
-  -d '{"query":"query { storePets(storeId: \"store_1\") { id storeId name species age purchasedAt } }"}' \
-  http://localhost:8080/query
-```
-
-### Customer: Purchase Pet
-
-Replace `PET_ID` with a real pet ID.
-
-```bash
-curl -u customer1:customer1pass \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": "mutation { purchasePet(petId: \"PET_ID\") { success message pet { id name purchasedAt } } }"
-  }' \
-  http://localhost:8080/query
-```
-
-### Merchant 1: Query Sold Pets
-
-```bash
-curl -u merchant1:merchant1pass \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": "query { soldPets(startDate: \"2024-01-01T00:00:00Z\", endDate: \"2030-01-01T00:00:00Z\") { id storeId name species age purchasedAt } }"
-  }' \
-  http://localhost:8080/query
-```
-
-### Customer: Checkout Cart
-
-Replace the IDs with real pet IDs.
-
-```bash
-curl -u customer1:customer1pass \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": "mutation { checkoutCart(petIds: [\"PET_ID_1\", \"PET_ID_2\"]) { success message purchasedPets { id name purchasedAt } unavailablePetNames } }"
-  }' \
-  http://localhost:8080/query
+```text
+cannot remove pet because it has already been purchased
 ```
 
 ---
 
-## Authorization Examples
+## 3. Query Sold Pets by Inclusive Date Range
 
-### Merchant Cannot Call Customer Endpoint
+Story covered: merchant can query sold pets by start and end date, and the response includes all creation details.
 
 ```bash
 curl -u merchant1:merchant1pass \
   -H "Content-Type: application/json" \
-  -d '{"query":"query { storePets(storeId: \"store_1\") { id name } }"}' \
+  -d '{
+    "query": "query { soldPets(storeId: \"store_1\", startDate: \"2026-01-01T00:00:00Z\", endDate: \"2026-12-31T23:59:59Z\") { id storeId name species age pictureUrl description createdAt purchasedAt } }"
+  }' \
   http://localhost:8080/query
 ```
 
-Expected result:
+Response fields:
 
-```text
-forbidden error
-```
+- `id`
+- `storeId`
+- `name`
+- `species`
+- `age`
+- `pictureUrl`
+- `description`
+- `createdAt`
+- `purchasedAt`
 
-### Customer Cannot Call Merchant Endpoint
+---
 
-```bash
-curl -u customer1:customer1pass \
-  -H "Content-Type: application/json" \
-  -d '{"query":"query { availablePets { id name } }"}' \
-  http://localhost:8080/query
-```
+## 4. Query Pets Not Sold Yet
 
-Expected result:
-
-```text
-forbidden error
-```
-
-### Merchant 2 Cannot Remove Merchant 1 Pet
+Story covered: merchant can query pets that are still available for purchase, and the response includes all creation details.
 
 ```bash
-curl -u merchant2:merchant2pass \
+curl -u merchant1:merchant1pass \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "mutation { removePet(id: \"STORE_1_PET_ID\") }"
+    "query": "query { availablePets(storeId: \"store_1\") { id storeId name species age pictureUrl description createdAt purchasedAt } }"
+  }' \
+  http://localhost:8080/query
+```
+
+Available pets have:
+
+```text
+purchasedAt = null
+```
+
+---
+
+## Merchant Store Isolation Example
+
+This should fail because `merchant3` is assigned to `store_3`, not `store_1`.
+
+```bash
+curl -u merchant3:merchant3pass \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "query { availablePets(storeId: \"store_1\") { id name } }"
   }' \
   http://localhost:8080/query
 ```
@@ -610,210 +590,255 @@ curl -u merchant2:merchant2pass \
 Expected result:
 
 ```text
-cross-store removal error
+forbidden: insufficient permissions
 ```
 
----
+### Optional DB Verification for Merchant Demo
 
-## Race Condition Handling
+These commands are useful when recording or demonstrating that API calls update the database correctly.
 
-Purchases are protected using PostgreSQL transactions and row-level locking.
-
-The backend uses:
-
-```sql
-SELECT ... FOR UPDATE
-```
-
-for purchase and checkout flows.
-
-This ensures:
-
-- Two customers cannot successfully purchase the same pet.
-- One request succeeds.
-- The other request receives a human-readable unavailable message.
-- Checkout is all-or-nothing when unavailable pets are found.
-
----
-
-## Parallel Purchase Test
-
-Create a fresh pet, then run two purchase requests in parallel using the same pet ID.
+### Show Merchant-Store Assignments
 
 ```bash
-PET_ID="PASTE_REAL_ID_HERE"
-
-curl -s -u customer1:customer1pass \
-  -H "Content-Type: application/json" \
-  -d "{\"query\":\"mutation { purchasePet(petId: \\\"$PET_ID\\\") { success message pet { id name purchasedAt } } }\"}" \
-  http://localhost:8080/query &
-
-curl -s -u customer1:customer1pass \
-  -H "Content-Type: application/json" \
-  -d "{\"query\":\"mutation { purchasePet(petId: \\\"$PET_ID\\\") { success message pet { id name purchasedAt } } }\"}" \
-  http://localhost:8080/query &
-
-wait
-echo
+docker compose exec db psql -U petstore -d pet_store \
+  -c "SELECT merchant_username, store_id FROM merchant_stores ORDER BY merchant_username, store_id;"
 ```
 
-Expected result:
+### Show Recent Pet Listings
 
-- One response has `success: true`
-- One response has `success: false`
-
----
-
-## Validation
-
-The backend validates:
-
-- Pet name is required
-- Pet name length is limited
-- Species must be `CAT`, `DOG`, or `FROG`
-- Age must be between `0` and `100`
-- Picture URL must be valid `http` or `https`
-- Description is required
-- Description length is limited
-- Cart must not be empty
-- Cart size is limited
-- Pet IDs cannot be blank
-
----
-
-## Error Handling
-
-Expected user-facing errors are returned clearly.
-
-Examples:
-
-- Invalid input
-- Forbidden access
-- Pet not found
-- Pet is no longer available
-- Cannot remove sold pet
-- Cannot remove pet from another store
-
-Unexpected internal errors are logged server-side and returned as:
-
-```text
-internal server error
+```bash
+docker compose exec db psql -U petstore -d pet_store \
+  -c "SELECT id, store_id, name, species, created_at, purchased_at, deleted_at FROM pets ORDER BY created_at DESC LIMIT 10;"
 ```
 
-This avoids leaking database or implementation details to clients.
+### Show Sold Pets
+
+```bash
+docker compose exec db psql -U petstore -d pet_store \
+  -c "SELECT id, store_id, name, purchased_at FROM pets WHERE purchased_at IS NOT NULL ORDER BY purchased_at DESC;"
+```
+
+### Show Removed Pets
+
+```bash
+docker compose exec db psql -U petstore -d pet_store \
+  -c "SELECT id, store_id, name, deleted_at FROM pets WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC;"
+```
 
 ---
 
-## Request Logging and Graceful Shutdown
+## Testing
 
-The backend includes request logging for:
-
-- HTTP method
-- Path
-- Status
-- Duration
-- Remote address
-
-The backend also supports graceful shutdown for Docker and local process termination.
-
-When the container receives a shutdown signal, the server stops accepting new requests and gives active requests time to complete.
+The project includes backend unit tests, backend integration tests, and a frontend build check.
 
 ---
 
-## Tests
+### Backend Unit Tests
 
-### Unit Tests
-
-Run:
+Run unit tests from the backend directory:
 
 ```bash
 cd backend
 go test ./...
 ```
 
-### Integration Tests
+These tests cover validation, authentication helpers, store-layer logic, and non-database-specific backend behavior.
+
+---
+
+### Backend Integration Tests
 
 Integration tests require PostgreSQL to be running.
 
-Start PostgreSQL:
+Start the database from the project root:
 
 ```bash
-docker compose up -d postgres
+docker compose up -d db
 ```
 
-Run integration tests:
+Then run integration tests:
 
 ```bash
 cd backend
 go test -tags=integration ./...
 ```
 
+If multiple integration test packages conflict while sharing the same local database, run them serially:
+
+```bash
+go test -tags=integration -p 1 ./...
+```
+
 Integration tests cover:
 
-- Merchant can create a pet
-- Customer cannot call merchant query
-- Merchant cannot call customer query
-- Merchant 2 cannot remove Merchant 1 pet
-- Purchase removes pet from available list
-- Checkout returns unavailable pet names
-- Parallel purchase allows only one success
+- Public store listing without authentication
+- Public store pet browsing without authentication
+- Merchant pet creation
+- Merchant access to assigned stores
+- Merchant denial for unassigned stores
+- Customer/merchant role separation
+- Customer purchase flow
+- Wrong-store purchase failure
+- Checkout unavailable pet names
+- Parallel purchase race-condition handling
+- Merchant-store assignment checks
 
 ---
 
-## Windows PowerShell Notes
+### Frontend Build Test
 
-Linux and macOS users can use the `curl` commands above.
+Run from the frontend directory:
 
-For Windows PowerShell, use `Invoke-RestMethod` to avoid JSON escaping issues:
+```bash
+cd frontend
+npm install
+npm run build
+```
 
-```powershell
-$pair = "merchant1:merchant1pass"
-$bytes = [System.Text.Encoding]::ASCII.GetBytes($pair)
-$base64 = [System.Convert]::ToBase64String($bytes)
+This checks that the React TypeScript frontend compiles successfully.
 
-$headers = @{
-  Authorization = "Basic $base64"
-  "Content-Type" = "application/json"
-}
+---
 
-$body = @{
-  query = "query { availablePets { id name species } }"
-} | ConvertTo-Json -Compress
+### Full System Smoke Test
 
-$response = Invoke-RestMethod `
-  -Uri "http://127.0.0.1:8080/query" `
-  -Method Post `
-  -Headers $headers `
-  -Body $body
+After starting and seeding the app:
 
-$response | ConvertTo-Json -Depth 10
+```bash
+docker compose up --build -d
+docker compose exec backend /app/seed-users
+```
+
+Check public stores:
+
+```bash
+curl -H "Content-Type: application/json" \
+  -d '{"query":"query { publicStores { id name createdAt } }"}' \
+  http://localhost:8080/query
+```
+
+Check customer frontend:
+
+```text
+http://localhost:5173
+```
+
+Expected result:
+
+- The frontend loads stores dynamically.
+- Selecting a store shows available pets.
+- **Buy Now** and **Checkout** prompt customer authentication.
+
+---
+
+---
+
+## Implementation Notes
+
+### Dynamic Stores
+
+Stores are loaded from the backend using `publicStores`. The frontend does not hardcode store IDs, so adding a new store in the database and seed script makes it appear in the customer storefront automatically.
+
+### Merchant Store Authorization
+
+Merchants and stores have a many-to-many relationship through the `merchant_stores` table.
+
+This supports:
+
+- One merchant managing multiple stores
+- Multiple merchants managing the same store
+- Store-level authorization for merchant API calls
+
+Merchant authorization is checked on every merchant operation using the requested `storeId`.
+
+### Global Customers
+
+Customer accounts are global. A customer can shop from any public store with the same account.
+
+The selected store is passed into purchase and checkout mutations as `storeId`.
+
+### Public Browsing, Protected Purchasing
+
+The app allows public browsing for stores and available pets:
+
+- `publicStores`
+- `publicStorePets`
+
+Authentication is required only when a customer purchases or checks out.
+
+This matches the storefront behavior where users can browse first and sign in when they are ready to buy.
+
+### Store-Specific Carts
+
+The frontend keeps carts grouped by store. A customer can add pets from multiple stores, switch stores, refresh the page, and keep each cart separate.
+
+Cart data is stored in browser `localStorage`.
+
+### Purchase Safety
+
+The backend uses PostgreSQL transactions and row-level locking to prevent race conditions.
+
+Only one request can purchase a pet. Competing purchase or checkout requests receive readable unavailable-pet messages instead of silently failing.
+
+---
+
+---
+
+## Environment Variables
+
+The app can run fully through Docker Compose without creating local `.env` files. Docker Compose passes the required environment variables to each service.
+
+---
+
+### Backend Environment
+
+When running with Docker Compose, the backend uses:
+
+```env
+PORT=8080
+DATABASE_URL=postgres://petstore:petstore@db:5432/pet_store?sslmode=disable
+ALLOWED_ORIGINS=http://localhost:5173
+```
+
+For local backend development, create a local backend `.env` file:
+
+```bash
+cd backend
+cp .env.example .env
+```
+
+Example local backend `.env`:
+
+```env
+PORT=8080
+DATABASE_URL=postgres://petstore:petstore@localhost:5432/pet_store?sslmode=disable
+ALLOWED_ORIGINS=http://localhost:5173
 ```
 
 ---
 
-## Backend Production Considerations
+### Frontend Environment
 
-This challenge implementation includes:
+When running with Docker Compose, the frontend uses:
 
-- Environment-based configuration
-- Basic Auth credentials loaded from environment variables
-- Store isolation through auth context
-- PostgreSQL transactions
-- Row-level locks for purchase safety
-- Soft deletes
-- Input validation
-- Safe user-facing error messages
-- Request logging
-- Graceful shutdown
-- Docker Compose local infrastructure
+```env
+VITE_GRAPHQL_URL=http://localhost:8080/query
+```
 
-For a real production deployment, recommended next steps would include:
+For local frontend development, create:
 
-- HTTPS termination
-- Password hashing and rotation
-- External secret management
-- Structured JSON logs
-- Database migration tracking table
-- Observability dashboards
-- Rate limiting
-- CI/CD pipeline
+```bash
+cd frontend
+echo "VITE_GRAPHQL_URL=http://localhost:8080/query" > .env
+```
+
+---
+
+### Important Notes
+
+- `.env` files are for local development only.
+- Do not commit local `.env` files.
+- Docker Compose already provides the required values.
+- The frontend URL uses `localhost:8080` because the browser runs on the host machine.
+
+
+---
