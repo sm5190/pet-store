@@ -75,7 +75,9 @@ export async function purchasePet(
   );
 
   if (!data.purchasePet.success || !data.purchasePet.pet) {
-    throw new Error(data.purchasePet.message);
+    throw new Error(
+      data.purchasePet.message || "This pet is no longer available."
+    );
   }
 
   return data.purchasePet.pet;
@@ -106,16 +108,21 @@ export async function checkoutCart(
   );
 
   if (!data.checkoutCart.success) {
-    if (data.checkoutCart.unavailablePetNames.length > 0) {
-      throw new Error(
-        `${data.checkoutCart.message} ${data.checkoutCart.unavailablePetNames.join(
-          ", "
-        )}`
-      );
+    const message =
+      data.checkoutCart.message || "Checkout could not be completed.";
+
+    const unavailableNames = data.checkoutCart.unavailablePetNames;
+
+    if (unavailableNames.length > 0 && !namesAlreadyIncluded(message, unavailableNames)) {
+      throw new Error(`${message} ${unavailableNames.join(", ")}`);
     }
 
-    throw new Error(data.checkoutCart.message);
+    throw new Error(message);
   }
 
   return data.checkoutCart.purchasedPets;
+}
+
+function namesAlreadyIncluded(message: string, names: string[]): boolean {
+  return names.every((name) => message.includes(name));
 }

@@ -21,6 +21,9 @@ const SELECTED_STORE_KEY = "petstore_selected_store";
 
 type CartsByStore = Record<string, Pet[]>;
 type AuthMode = "login" | "signup";
+type LoadPetsOptions = {
+  keepMessage?: boolean;
+};
 
 function App() {
   const [stores, setStores] = useState<Storefront[]>([]);
@@ -105,34 +108,40 @@ function App() {
     }
   }, [selectedStoreId]);
 
-  const loadPets = useCallback(async () => {
-    if (!selectedStoreId) {
-      setPets([]);
-      return;
-    }
+  const loadPets = useCallback(
+    async (options?: LoadPetsOptions) => {
+      if (!selectedStoreId) {
+        setPets([]);
+        return;
+      }
 
-    const storeExists =
-      stores.length === 0 ||
-      stores.some((store) => store.id === selectedStoreId);
+      const storeExists =
+        stores.length === 0 ||
+        stores.some((store) => store.id === selectedStoreId);
 
-    if (!storeExists) {
-      setPets([]);
-      return;
-    }
+      if (!storeExists) {
+        setPets([]);
+        return;
+      }
 
-    try {
-      setLoading(true);
-      setErrorMessage("");
+      try {
+        setLoading(true);
 
-      const availablePets = await fetchPublicStorePets(selectedStoreId);
-      setPets(availablePets);
-    } catch (error) {
-      setPets([]);
-      setErrorMessage(toReadableError(error));
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedStoreId, stores]);
+        if (!options?.keepMessage) {
+          setErrorMessage("");
+        }
+
+        const availablePets = await fetchPublicStorePets(selectedStoreId);
+        setPets(availablePets);
+      } catch (error) {
+        setPets([]);
+        setErrorMessage(toReadableError(error));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [selectedStoreId, stores]
+  );
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -335,9 +344,10 @@ function App() {
       await loadPets();
     } catch (error) {
       setErrorMessage(toReadableError(error));
+      setSuccessMessage("");
       setPendingPurchase(null);
       setBusyPetId(null);
-      await loadPets();
+      await loadPets({ keepMessage: true });
     } finally {
       setCheckingOutStoreId(null);
     }
@@ -415,7 +425,7 @@ function App() {
 
             <button
               className="refresh-button"
-              onClick={loadPets}
+              onClick={() => void loadPets()}
               disabled={loading}
             >
               <RefreshCcw size={17} />
