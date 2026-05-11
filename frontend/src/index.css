@@ -836,3 +836,65 @@ button {
 .cart-dropdown {
   z-index: 50;
 }
+
+.store-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  background: #f6f8fc;
+  border-radius: 14px;
+}
+
+.store-selector-label {
+  color: #667085;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.store-select {
+  max-width: 260px;
+  color: #172033;
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.top-nav {
+  grid-template-columns: auto 1fr auto;
+}
+
+.nav-links {
+  min-width: 0;
+  justify-content: center;
+}
+
+.nav-actions {
+  flex-shrink: 0;
+}
+
+@media (max-width: 760px) {
+  .top-nav {
+    position: static;
+    align-items: stretch;
+  }
+
+  .nav-links,
+  .nav-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .store-selector {
+    flex: 1;
+  }
+
+  .store-select {
+    width: 100%;
+    max-width: none;
+  }
+}

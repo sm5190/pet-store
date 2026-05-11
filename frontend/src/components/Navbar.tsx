@@ -1,4 +1,11 @@
-import { Home, LogIn, LogOut, PawPrint, ShoppingCart, Trash2 } from "lucide-react";
+import {
+  Home,
+  LogIn,
+  LogOut,
+  PawPrint,
+  ShoppingCart,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 import type { CustomerSession, Storefront } from "../types/auth";
 import type { Pet } from "../types/pet";
@@ -38,30 +45,62 @@ export function Navbar({
 }: NavbarProps) {
   const [cartOpen, setCartOpen] = useState(false);
 
+  const selectedStoreName =
+    stores.find((store) => store.id === selectedStoreId)?.name ?? "";
+
+  function handleHomeClick() {
+    setCartOpen(false);
+    onHome();
+  }
+
+  function handleStoreSelect(storeId: string) {
+    setCartOpen(false);
+    onStoreSelect(storeId);
+  }
+
   return (
     <nav className="top-nav">
-      <button className="nav-brand" onClick={onHome}>
+      <button className="nav-brand" onClick={handleHomeClick}>
         <PawPrint size={22} />
-        Pet Store
+        <span>Pet Store</span>
       </button>
 
       <div className="nav-links">
-        <button className="nav-link" onClick={onHome}>
+        <button className="nav-link" onClick={handleHomeClick}>
           <Home size={16} />
           Home
         </button>
 
-        {stores.map((store) => (
-          <button
-            key={store.id}
-            className={`nav-link ${
-              selectedStoreId === store.id ? "nav-link-active" : ""
-            }`}
-            onClick={() => onStoreSelect(store.id)}
+        <div className="store-selector">
+          <span className="store-selector-label">Store</span>
+
+          <select
+            className="store-select"
+            value={selectedStoreId ?? ""}
+            aria-label="Select merchant store"
+            onChange={(event) => {
+              const nextStoreId = event.target.value;
+
+              if (nextStoreId) {
+                handleStoreSelect(nextStoreId);
+              }
+            }}
           >
-            {store.name}
-          </button>
-        ))}
+            <option value="" disabled>
+              {stores.length === 0 ? "Loading stores..." : "Choose a store"}
+            </option>
+
+            {stores.map((store) => (
+              <option key={store.id} value={store.id}>
+                {store.name}
+              </option>
+            ))}
+          </select>
+
+          {selectedStoreName && (
+            <span className="store-selector-active">{selectedStoreName}</span>
+          )}
+        </div>
       </div>
 
       <div className="nav-actions">
@@ -105,6 +144,7 @@ export function Navbar({
 
                           <button
                             className="icon-button"
+                            aria-label={`Remove ${pet.name} from cart`}
                             onClick={() => onRemoveFromCart(store.id, pet.id)}
                           >
                             <Trash2 size={15} />
@@ -142,7 +182,13 @@ export function Navbar({
         </div>
 
         {session ? (
-          <button className="nav-link" onClick={onLogout}>
+          <button
+            className="nav-link"
+            onClick={() => {
+              setCartOpen(false);
+              onLogout();
+            }}
+          >
             <LogOut size={16} />
             Sign out
           </button>
