@@ -1,5 +1,10 @@
 export interface CustomerSession {
   username: string;
   password: string;
-  storeId: string;
+}
+
+export interface Storefront {
+  id: string;
+  name: string;
+  description: string;
 }

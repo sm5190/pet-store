@@ -10,24 +10,27 @@ type GraphQLResponse<T> = {
 };
 
 export async function graphqlRequest<T>(
-  session: CustomerSession,
   operation: string,
-  variables?: Record<string, unknown>
+  variables?: Record<string, unknown>,
+  session?: CustomerSession
 ): Promise<T> {
-  const authToken = btoa(`${session.username}:${session.password}`);
-
-  const requestBody = {
-    query: operation,
-    variables: variables ?? {},
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
   };
+
+  if (session) {
+    headers.Authorization = `Basic ${btoa(
+      `${session.username}:${session.password}`
+    )}`;
+  }
 
   const response = await fetch(GRAPHQL_URL, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Basic ${authToken}`,
-    },
-    body: JSON.stringify(requestBody),
+    headers,
+    body: JSON.stringify({
+      query: operation,
+      variables: variables ?? {},
+    }),
   });
 
   let result: GraphQLResponse<T>;
@@ -36,7 +39,7 @@ export async function graphqlRequest<T>(
     result = (await response.json()) as GraphQLResponse<T>;
   } catch {
     if (response.status === 401 || response.status === 403) {
-      throw new Error("Invalid customer credentials or access denied.");
+      throw new Error("Invalid credentials or access denied.");
     }
 
     throw new Error(`Request failed with status ${response.status}`);
@@ -48,7 +51,7 @@ export async function graphqlRequest<T>(
 
   if (!response.ok) {
     if (response.status === 401 || response.status === 403) {
-      throw new Error("Invalid customer credentials or access denied.");
+      throw new Error("Invalid credentials or access denied.");
     }
 
     throw new Error(`Request failed with status ${response.status}`);

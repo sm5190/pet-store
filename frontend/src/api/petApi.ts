@@ -2,8 +2,8 @@ import { graphqlRequest } from "./graphqlClient";
 import type { CustomerSession } from "../types/auth";
 import type { Pet } from "../types/pet";
 
-type StorePetsResponse = {
-  storePets: Pet[];
+type PublicStorePetsResponse = {
+  publicStorePets: Pet[];
 };
 
 type PurchasePetResponse = {
@@ -35,31 +35,30 @@ const PET_FIELDS = `
   purchasedAt
 `;
 
-export async function fetchAvailablePets(
-  session: CustomerSession
-): Promise<Pet[]> {
+export async function fetchPublicStorePets(storeId: string): Promise<Pet[]> {
   const operation = `
-    query StorePets($storeId: ID!) {
-      storePets(storeId: $storeId) {
+    query PublicStorePets($storeId: ID!) {
+      publicStorePets(storeId: $storeId) {
         ${PET_FIELDS}
       }
     }
   `;
 
-  const data = await graphqlRequest<StorePetsResponse>(session, operation, {
-    storeId: session.storeId,
+  const data = await graphqlRequest<PublicStorePetsResponse>(operation, {
+    storeId,
   });
 
-  return data.storePets;
+  return data.publicStorePets;
 }
 
 export async function purchasePet(
   session: CustomerSession,
+  storeId: string,
   petId: string
 ): Promise<Pet> {
   const operation = `
-    mutation PurchasePet($petId: ID!) {
-      purchasePet(petId: $petId) {
+    mutation PurchasePet($storeId: ID!, $petId: ID!) {
+      purchasePet(storeId: $storeId, petId: $petId) {
         success
         message
         pet {
@@ -69,9 +68,11 @@ export async function purchasePet(
     }
   `;
 
-  const data = await graphqlRequest<PurchasePetResponse>(session, operation, {
-    petId,
-  });
+  const data = await graphqlRequest<PurchasePetResponse>(
+    operation,
+    { storeId, petId },
+    session
+  );
 
   if (!data.purchasePet.success || !data.purchasePet.pet) {
     throw new Error(data.purchasePet.message);
@@ -82,11 +83,12 @@ export async function purchasePet(
 
 export async function checkoutCart(
   session: CustomerSession,
+  storeId: string,
   petIds: string[]
 ): Promise<Pet[]> {
   const operation = `
-    mutation CheckoutCart($petIds: [ID!]!) {
-      checkoutCart(petIds: $petIds) {
+    mutation CheckoutCart($storeId: ID!, $petIds: [ID!]!) {
+      checkoutCart(storeId: $storeId, petIds: $petIds) {
         success
         message
         unavailablePetNames
@@ -97,16 +99,18 @@ export async function checkoutCart(
     }
   `;
 
-  const data = await graphqlRequest<CheckoutCartResponse>(session, operation, {
-    petIds,
-  });
+  const data = await graphqlRequest<CheckoutCartResponse>(
+    operation,
+    { storeId, petIds },
+    session
+  );
 
   if (!data.checkoutCart.success) {
-    const unavailableNames = data.checkoutCart.unavailablePetNames;
-
-    if (unavailableNames.length > 0) {
+    if (data.checkoutCart.unavailablePetNames.length > 0) {
       throw new Error(
-        `${data.checkoutCart.message}: ${unavailableNames.join(", ")}`
+        `${data.checkoutCart.message} ${data.checkoutCart.unavailablePetNames.join(
+          ", "
+        )}`
       );
     }
 
