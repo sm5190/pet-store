@@ -66,8 +66,8 @@ func setupTestServer(t *testing.T) *httptest.Server {
 
 	seedTestUser(t, userStore, "merchant1", "merchant1pass", store.RoleMerchant, "store_1")
 	seedTestUser(t, userStore, "merchant2", "merchant2pass", store.RoleMerchant, "store_2")
-	seedTestUser(t, userStore, "customer1", "customer1pass", store.RoleCustomer, "store_1")
-	seedTestUser(t, userStore, "customer2", "customer2pass", store.RoleCustomer, "store_2")
+	seedTestUser(t, userStore, "customer1", "customer1pass", store.RoleCustomer, "GLOBAL")
+	seedTestUser(t, userStore, "customer2", "customer2pass", store.RoleCustomer, "GLOBAL")
 
 	srv := handler.NewDefaultServer(graph.NewExecutableSchema(graph.Config{
 		Resolvers: &graph.Resolver{
@@ -206,7 +206,6 @@ func TestSignupCustomerWorksWithoutBasicAuth(t *testing.T) {
 			signupCustomer(input: {
 				username: "newcustomer"
 				password: "newcustomerpass"
-				storeId: "store_1"
 			}) {
 				success
 				message
@@ -273,21 +272,49 @@ func TestMerchantCannotCallCustomerQuery(t *testing.T) {
 	}
 }
 
-func TestCustomerCannotAccessAnotherStore(t *testing.T) {
+func TestGlobalCustomerCanAccessSelectedStores(t *testing.T) {
 	server := setupTestServer(t)
 	defer server.Close()
 
-	resp := postGraphQL(t, server.URL, "customer1", "customer1pass", `
+	mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "StoreOnePet", "CAT")
+	mustCreatePet(t, server.URL, "merchant2", "merchant2pass", "StoreTwoPet", "DOG")
+
+	storeOneResp := postGraphQL(t, server.URL, "customer1", "customer1pass", `
 		query {
-			storePets(storeId: "store_2") {
+			storePets(storeId: "store_1") {
 				id
 				name
+				storeId
 			}
 		}
 	`)
 
-	if len(resp.Errors) == 0 {
-		t.Fatalf("expected cross-store customer access error")
+	if len(storeOneResp.Errors) > 0 {
+		t.Fatalf("expected customer to access store_1, got %+v", storeOneResp.Errors)
+	}
+
+	storeOnePets := storeOneResp.Data["storePets"].([]any)
+	if len(storeOnePets) != 1 {
+		t.Fatalf("expected 1 pet from store_1, got %+v", storeOnePets)
+	}
+
+	storeTwoResp := postGraphQL(t, server.URL, "customer1", "customer1pass", `
+		query {
+			storePets(storeId: "store_2") {
+				id
+				name
+				storeId
+			}
+		}
+	`)
+
+	if len(storeTwoResp.Errors) > 0 {
+		t.Fatalf("expected customer to access store_2, got %+v", storeTwoResp.Errors)
+	}
+
+	storeTwoPets := storeTwoResp.Data["storePets"].([]any)
+	if len(storeTwoPets) != 1 {
+		t.Fatalf("expected 1 pet from store_2, got %+v", storeTwoPets)
 	}
 }
 
@@ -316,7 +343,7 @@ func TestPurchaseRemovesPetFromAvailableList(t *testing.T) {
 
 	purchaseResp := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
 		mutation {
-			purchasePet(petId: "%s") {
+			purchasePet(storeId: "store_1", petId: "%s") {
 				success
 				message
 				pet {
@@ -356,7 +383,7 @@ func TestPurchaseRemovesPetFromAvailableList(t *testing.T) {
 	}
 }
 
-func TestCustomerCannotPurchasePetFromAnotherStore(t *testing.T) {
+func TestGlobalCustomerCanPurchaseFromSelectedStore(t *testing.T) {
 	server := setupTestServer(t)
 	defer server.Close()
 
@@ -364,7 +391,42 @@ func TestCustomerCannotPurchasePetFromAnotherStore(t *testing.T) {
 
 	purchaseResp := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
 		mutation {
-			purchasePet(petId: "%s") {
+			purchasePet(storeId: "store_2", petId: "%s") {
+				success
+				message
+				pet {
+					id
+					name
+					storeId
+				}
+			}
+		}
+	`, petID))
+
+	if len(purchaseResp.Errors) > 0 {
+		t.Fatalf("expected purchase from selected store, got errors: %+v", purchaseResp.Errors)
+	}
+
+	purchasePet := purchaseResp.Data["purchasePet"].(map[string]any)
+	if purchasePet["success"] != true {
+		t.Fatalf("expected purchase success=true, got %+v", purchasePet)
+	}
+
+	pet := purchasePet["pet"].(map[string]any)
+	if pet["storeId"] != "store_2" {
+		t.Fatalf("expected purchased pet from store_2, got %+v", pet)
+	}
+}
+
+func TestCustomerCannotPurchasePetWithWrongSelectedStore(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	petID := mustCreatePet(t, server.URL, "merchant2", "merchant2pass", "OtherStorePet", "DOG")
+
+	purchaseResp := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
+		mutation {
+			purchasePet(storeId: "store_1", petId: "%s") {
 				success
 				message
 				pet {
@@ -381,7 +443,7 @@ func TestCustomerCannotPurchasePetFromAnotherStore(t *testing.T) {
 
 	purchasePet := purchaseResp.Data["purchasePet"].(map[string]any)
 	if purchasePet["success"] != false {
-		t.Fatalf("expected cross-store purchase success=false, got %+v", purchasePet)
+		t.Fatalf("expected wrong-store purchase success=false, got %+v", purchasePet)
 	}
 }
 
@@ -394,7 +456,7 @@ func TestCheckoutReturnsUnavailablePetNames(t *testing.T) {
 
 	firstCheckout := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
 		mutation {
-			checkoutCart(petIds: ["%s", "%s"]) {
+			checkoutCart(storeId: "store_1", petIds: ["%s", "%s"]) {
 				success
 				message
 				purchasedPets {
@@ -417,7 +479,7 @@ func TestCheckoutReturnsUnavailablePetNames(t *testing.T) {
 
 	secondCheckout := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
 		mutation {
-			checkoutCart(petIds: ["%s", "%s"]) {
+			checkoutCart(storeId: "store_1", petIds: ["%s", "%s"]) {
 				success
 				message
 				purchasedPets {
@@ -462,7 +524,7 @@ func TestParallelPurchaseOnlyAllowsOneSuccess(t *testing.T) {
 
 			responses[index] = postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
 				mutation {
-					purchasePet(petId: "%s") {
+					purchasePet(storeId: "store_1", petId: "%s") {
 						success
 						message
 						pet {

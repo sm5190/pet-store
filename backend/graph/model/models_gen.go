@@ -57,7 +57,6 @@ type Query struct {
 type SignupCustomerInput struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
-	StoreID  string `json:"storeId"`
 }
 
 type Species string

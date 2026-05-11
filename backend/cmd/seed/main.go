@@ -61,8 +61,8 @@ func main() {
 
 	seedUser(ctx, userStore, "merchant1", "merchant1pass", store.RoleMerchant, "store_1")
 	seedUser(ctx, userStore, "merchant2", "merchant2pass", store.RoleMerchant, "store_2")
-	seedUser(ctx, userStore, "customer1", "customer1pass", store.RoleCustomer, "store_1")
-	seedUser(ctx, userStore, "customer2", "customer2pass", store.RoleCustomer, "store_2")
+	seedUser(ctx, userStore, "customer1", "customer1pass", store.RoleCustomer, "GLOBAL")
+	seedUser(ctx, userStore, "customer2", "customer2pass", store.RoleCustomer, "GLOBAL")
 
 	pets := []seedPet{
 		{
@@ -170,8 +170,8 @@ func main() {
 	log.Println("seed complete")
 	log.Println("merchant1 / merchant1pass -> store_1")
 	log.Println("merchant2 / merchant2pass -> store_2")
-	log.Println("customer1 / customer1pass -> store_1")
-	log.Println("customer2 / customer2pass -> store_2")
+	log.Println("customer1 / customer1pass -> global customer")
+	log.Println("customer2 / customer2pass -> global customer")
 }
 
 func seedUser(ctx context.Context, userStore *store.UserStore, username string, password string, role store.UserRole, storeID string) {

@@ -90,8 +90,8 @@ func (s *UserStore) CreateUser(ctx context.Context, username, password string, r
 	return user, nil
 }
 
-func (s *UserStore) CreateCustomer(ctx context.Context, username, password, storeID string) (*User, error) {
-	return s.CreateUser(ctx, username, password, RoleCustomer, storeID)
+func (s *UserStore) CreateCustomer(ctx context.Context, username, password string) (*User, error) {
+	return s.CreateUser(ctx, username, password, RoleCustomer, "GLOBAL")
 }
 
 func (s *UserStore) Authenticate(ctx context.Context, username, password string) (*User, error) {

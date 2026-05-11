@@ -48,8 +48,8 @@ type Query {
 type Mutation {
   createPet(input: CreatePetInput!): Pet!
   removePet(id: ID!): Boolean!
-  purchasePet(petId: ID!): PurchaseResult!
-  checkoutCart(petIds: [ID!]!): CheckoutResult!
+  purchasePet(storeId: ID!, petId: ID!): PurchaseResult!
+  checkoutCart(storeId: ID!, petIds: [ID!]!): CheckoutResult!
   signupCustomer(input: SignupCustomerInput!): AuthPayload!
 }
 
@@ -62,7 +62,6 @@ enum UserRole {
 input SignupCustomerInput {
   username: String!
   password: String!
-  storeId: ID!
 }
 
 type AuthPayload {

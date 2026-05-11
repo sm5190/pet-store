@@ -1,8 +1,7 @@
 services:
-  postgres:
-    image: postgres:16
-    container_name: pet_store_postgres
-    restart: unless-stopped
+  db:
+    image: postgres:16-alpine
+    container_name: pet-store-db
     environment:
       POSTGRES_USER: petstore
       POSTGRES_PASSWORD: petstore
@@ -21,27 +20,15 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: pet_store_backend
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
+    container_name: pet-store-backend
     environment:
       PORT: 8080
-      DATABASE_URL: postgres://petstore:petstore@postgres:5432/pet_store?sslmode=disable
-
-      MERCHANT1_USERNAME: merchant1
-      MERCHANT1_PASSWORD: merchant1pass
-      MERCHANT1_STORE_ID: store_1
-
-      MERCHANT2_USERNAME: merchant2
-      MERCHANT2_PASSWORD: merchant2pass
-      MERCHANT2_STORE_ID: store_2
-
-      CUSTOMER1_USERNAME: customer1
-      CUSTOMER1_PASSWORD: customer1pass
+      DATABASE_URL: postgres://petstore:petstore@db:5432/pet_store?sslmode=disable
     ports:
       - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   postgres_data:
