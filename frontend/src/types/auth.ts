@@ -6,5 +6,5 @@ export interface CustomerSession {
 export interface Storefront {
   id: string;
   name: string;
-  description: string;
+  createdAt: string;
 }

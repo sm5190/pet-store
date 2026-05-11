@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, RefreshCcw, Store } from "lucide-react";
 import { signupCustomer, validateCustomerSession } from "./api/authApi";
 import { checkoutCart, fetchPublicStorePets, purchasePet } from "./api/petApi";
+import { fetchPublicStores } from "./api/storeApi";
 import { AuthModal } from "./components/AuthModal";
 import {
   ConfirmPurchaseModal,
@@ -18,23 +19,13 @@ const SESSION_KEY = "petstore_customer_session";
 const CARTS_KEY = "petstore_store_carts";
 const SELECTED_STORE_KEY = "petstore_selected_store";
 
-const STORES: Storefront[] = [
-  {
-    id: "store_1",
-    name: "Pet Store One",
-    description: "A cheerful collection of cats, dogs, and frogs.",
-  },
-  {
-    id: "store_2",
-    name: "Pet Store Two",
-    description: "Another merchant store with its own available pets.",
-  },
-];
-
 type CartsByStore = Record<string, Pet[]>;
 type AuthMode = "login" | "signup";
 
 function App() {
+  const [stores, setStores] = useState<Storefront[]>([]);
+  const [storesLoading, setStoresLoading] = useState(false);
+
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(() =>
     readJSON<string | null>(SELECTED_STORE_KEY, null)
   );
@@ -59,7 +50,11 @@ function App() {
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
-  const selectedStore = STORES.find((store) => store.id === selectedStoreId);
+  const selectedStore =
+    selectedStoreId && stores.length > 0
+      ? stores.find((store) => store.id === selectedStoreId) ?? null
+      : null;
+
   const currentCart = selectedStoreId ? carts[selectedStoreId] ?? [] : [];
 
   const currentCartIds = useMemo(
@@ -71,6 +66,24 @@ function App() {
     (total, storeCart) => total + storeCart.length,
     0
   );
+
+  useEffect(() => {
+    async function loadStores() {
+      try {
+        setStoresLoading(true);
+        setErrorMessage("");
+
+        const publicStores = await fetchPublicStores();
+        setStores(publicStores);
+      } catch (error) {
+        setErrorMessage(toReadableError(error));
+      } finally {
+        setStoresLoading(false);
+      }
+    }
+
+    void loadStores();
+  }, []);
 
   useEffect(() => {
     localStorage.setItem(CARTS_KEY, JSON.stringify(carts));
@@ -98,6 +111,15 @@ function App() {
       return;
     }
 
+    const storeExists =
+      stores.length === 0 ||
+      stores.some((store) => store.id === selectedStoreId);
+
+    if (!storeExists) {
+      setPets([]);
+      return;
+    }
+
     try {
       setLoading(true);
       setErrorMessage("");
@@ -110,7 +132,7 @@ function App() {
     } finally {
       setLoading(false);
     }
-  }, [selectedStoreId]);
+  }, [selectedStoreId, stores]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -139,7 +161,13 @@ function App() {
       setLoading(true);
       setErrorMessage("");
 
-      await validateCustomerSession(nextSession, selectedStoreId ?? "store_1");
+      const validationStoreId = selectedStoreId ?? stores[0]?.id;
+
+      if (!validationStoreId) {
+        throw new Error("No store is available for login validation.");
+      }
+
+      await validateCustomerSession(nextSession, validationStoreId);
 
       setSession(nextSession);
       setAuthModalOpen(false);
@@ -296,7 +324,7 @@ function App() {
 
         clearCart(storeId);
         setSuccessMessage(
-          `Checkout complete for ${getStoreName(storeId)}. Purchased ${
+          `Checkout complete for ${getStoreName(stores, storeId)}. Purchased ${
             purchasedPets.length
           } pet${purchasedPets.length === 1 ? "" : "s"}.`
         );
@@ -327,7 +355,7 @@ function App() {
   return (
     <main className="app-shell">
       <Navbar
-        stores={STORES}
+        stores={stores}
         selectedStoreId={selectedStoreId}
         session={session}
         carts={carts}
@@ -360,7 +388,11 @@ function App() {
       )}
 
       {!selectedStore && (
-        <StoreHome stores={STORES} onSelectStore={selectStore} />
+        <StoreHome
+          stores={stores}
+          loading={storesLoading}
+          onSelectStore={selectStore}
+        />
       )}
 
       {selectedStore && (
@@ -435,7 +467,7 @@ function App() {
       {pendingPurchase && session && (
         <ConfirmPurchaseModal
           pendingPurchase={pendingPurchase}
-          getStoreName={getStoreName}
+          getStoreName={(storeId) => getStoreName(stores, storeId)}
           isSubmitting={checkingOutStoreId === pendingPurchase.storeId}
           onClose={() => {
             setPendingPurchase(null);
@@ -448,8 +480,8 @@ function App() {
   );
 }
 
-function getStoreName(storeId: string): string {
-  return STORES.find((store) => store.id === storeId)?.name ?? storeId;
+function getStoreName(stores: Storefront[], storeId: string): string {
+  return stores.find((store) => store.id === storeId)?.name ?? storeId;
 }
 
 function readJSON<T>(key: string, fallback: T): T {
