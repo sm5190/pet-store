@@ -43,6 +43,8 @@ type Query {
   availablePets: [Pet!]!
   soldPets(startDate: Time!, endDate: Time!): [Pet!]!
   storePets(storeId: ID!): [Pet!]!
+  publicStorePets(storeId: ID!): [Pet!]!
+
 }
 
 type Mutation {

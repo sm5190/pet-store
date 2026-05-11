@@ -106,7 +106,8 @@ func isSignupCustomerRequest(r *http.Request) (bool, error) {
 		return false, nil
 	}
 
-	return strings.Contains(body.Query, "signupCustomer"), nil
+	return strings.Contains(body.Query, "signupCustomer") ||
+	strings.Contains(body.Query, "publicStorePets"), nil
 }
 
 func writeUnauthorized(w http.ResponseWriter) {

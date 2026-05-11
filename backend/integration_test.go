@@ -564,4 +564,34 @@ func TestParallelPurchaseOnlyAllowsOneSuccess(t *testing.T) {
 	if successCount != 1 || failureCount != 1 {
 		t.Fatalf("expected one success and one failure, got success=%d failure=%d", successCount, failureCount)
 	}
+
+
+	
+}
+
+
+func TestPublicStorePetsDoesNotRequireBasicAuth(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "Milo", "CAT")
+
+	resp := postGraphQL(t, server.URL, "", "", `
+		query {
+			publicStorePets(storeId: "store_1") {
+				id
+				name
+				storeId
+			}
+		}
+	`)
+
+	if len(resp.Errors) > 0 {
+		t.Fatalf("expected publicStorePets without auth, got errors: %+v", resp.Errors)
+	}
+
+	pets := resp.Data["publicStorePets"].([]any)
+	if len(pets) != 1 {
+		t.Fatalf("expected 1 public pet, got %+v", pets)
+	}
 }

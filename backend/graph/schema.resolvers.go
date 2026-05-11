@@ -194,6 +194,16 @@ func (r *queryResolver) StorePets(ctx context.Context, storeID string) ([]*model
 	return toGraphPets(pets), nil
 }
 
+// PublicStorePets is the resolver for the publicStorePets field.
+func (r *queryResolver) PublicStorePets(ctx context.Context, storeID string) ([]*model.Pet, error) {
+	pets, err := r.PetStore.StorePets(ctx, storeID)
+	if err != nil {
+		return nil, userFacingError(err)
+	}
+
+	return toGraphPets(pets), nil
+}
+
 // Mutation returns MutationResolver implementation.
 func (r *Resolver) Mutation() MutationResolver { return &mutationResolver{r} }
 
