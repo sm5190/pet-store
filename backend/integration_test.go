@@ -53,6 +53,10 @@ func setupTestServer(t *testing.T) *httptest.Server {
 		t.Fatalf("run migrations: %v", err)
 	}
 
+	if _, err := pool.Exec(context.Background(), "DELETE FROM merchant_stores"); err != nil {
+		t.Fatalf("clean merchant_stores table: %v", err)
+	}
+
 	if _, err := pool.Exec(context.Background(), "DELETE FROM pets"); err != nil {
 		t.Fatalf("clean pets table: %v", err)
 	}
@@ -64,10 +68,14 @@ func setupTestServer(t *testing.T) *httptest.Server {
 	petStore := store.NewPetStore(pool)
 	userStore := store.NewUserStore(pool)
 
-	seedTestUser(t, userStore, "merchant1", "merchant1pass", store.RoleMerchant, "store_1")
-	seedTestUser(t, userStore, "merchant2", "merchant2pass", store.RoleMerchant, "store_2")
+	seedTestUser(t, userStore, "merchant1", "merchant1pass", store.RoleMerchant, "GLOBAL")
+	seedTestUser(t, userStore, "merchant2", "merchant2pass", store.RoleMerchant, "GLOBAL")
 	seedTestUser(t, userStore, "customer1", "customer1pass", store.RoleCustomer, "GLOBAL")
 	seedTestUser(t, userStore, "customer2", "customer2pass", store.RoleCustomer, "GLOBAL")
+
+	seedTestMerchantStore(t, userStore, "merchant1", "store_1")
+	seedTestMerchantStore(t, userStore, "merchant1", "store_2")
+	seedTestMerchantStore(t, userStore, "merchant2", "store_2")
 
 	srv := handler.NewDefaultServer(graph.NewExecutableSchema(graph.Config{
 		Resolvers: &graph.Resolver{
@@ -92,6 +100,19 @@ func seedTestUser(
 	_, err := userStore.CreateUser(context.Background(), username, password, role, storeID)
 	if err != nil {
 		t.Fatalf("seed test user %s: %v", username, err)
+	}
+}
+
+func seedTestMerchantStore(
+	t *testing.T,
+	userStore *store.UserStore,
+	username string,
+	storeID string,
+) {
+	t.Helper()
+
+	if err := userStore.AddMerchantToStore(context.Background(), username, storeID); err != nil {
+		t.Fatalf("seed merchant store %s -> %s: %v", username, storeID, err)
 	}
 }
 
@@ -130,12 +151,20 @@ func postGraphQL(t *testing.T, serverURL string, username string, password strin
 	return gqlResp
 }
 
-func mustCreatePet(t *testing.T, serverURL string, merchant string, password string, name string, species string) string {
+func mustCreatePet(
+	t *testing.T,
+	serverURL string,
+	merchant string,
+	password string,
+	storeID string,
+	name string,
+	species string,
+) string {
 	t.Helper()
 
 	query := fmt.Sprintf(`
 		mutation {
-			createPet(input: {
+			createPet(storeId: "%s", input: {
 				name: "%s"
 				species: %s
 				age: 2
@@ -147,7 +176,7 @@ func mustCreatePet(t *testing.T, serverURL string, merchant string, password str
 				name
 			}
 		}
-	`, name, species, name)
+	`, storeID, name, species, name)
 
 	resp := postGraphQL(t, serverURL, merchant, password, query)
 	if len(resp.Errors) > 0 {
@@ -167,13 +196,63 @@ func mustCreatePet(t *testing.T, serverURL string, merchant string, password str
 	return id
 }
 
+func TestPublicStoresDoesNotRequireBasicAuth(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	resp := postGraphQL(t, server.URL, "", "", `
+		query {
+			publicStores {
+				id
+				name
+				createdAt
+			}
+		}
+	`)
+
+	if len(resp.Errors) > 0 {
+		t.Fatalf("expected publicStores without auth, got errors: %+v", resp.Errors)
+	}
+
+	stores := resp.Data["publicStores"].([]any)
+	if len(stores) < 2 {
+		t.Fatalf("expected at least 2 public stores, got %+v", stores)
+	}
+}
+
+func TestPublicStorePetsDoesNotRequireBasicAuth(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "store_1", "Milo", "CAT")
+
+	resp := postGraphQL(t, server.URL, "", "", `
+		query {
+			publicStorePets(storeId: "store_1") {
+				id
+				name
+				storeId
+			}
+		}
+	`)
+
+	if len(resp.Errors) > 0 {
+		t.Fatalf("expected publicStorePets without auth, got errors: %+v", resp.Errors)
+	}
+
+	pets := resp.Data["publicStorePets"].([]any)
+	if len(pets) != 1 {
+		t.Fatalf("expected 1 public pet, got %+v", pets)
+	}
+}
+
 func TestMerchantCanCreatePet(t *testing.T) {
 	server := setupTestServer(t)
 	defer server.Close()
 
 	resp := postGraphQL(t, server.URL, "merchant1", "merchant1pass", `
 		mutation {
-			createPet(input: {
+			createPet(storeId: "store_1", input: {
 				name: "Milo"
 				species: CAT
 				age: 2
@@ -194,6 +273,42 @@ func TestMerchantCanCreatePet(t *testing.T) {
 	createPet := resp.Data["createPet"].(map[string]any)
 	if createPet["storeId"] != "store_1" {
 		t.Fatalf("expected store_1, got %+v", createPet["storeId"])
+	}
+}
+
+func TestMerchantCanAccessAssignedMultipleStores(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	storeOnePetID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "store_1", "StoreOnePet", "CAT")
+	storeTwoPetID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "store_2", "StoreTwoPet", "DOG")
+
+	if storeOnePetID == "" || storeTwoPetID == "" {
+		t.Fatalf("expected merchant1 to create pets in both assigned stores")
+	}
+}
+
+func TestMerchantCannotAccessUnassignedStore(t *testing.T) {
+	server := setupTestServer(t)
+	defer server.Close()
+
+	resp := postGraphQL(t, server.URL, "merchant2", "merchant2pass", `
+		mutation {
+			createPet(storeId: "store_1", input: {
+				name: "BlockedPet"
+				species: CAT
+				age: 2
+				pictureUrl: "https://example.com/blocked.jpg"
+				description: "Should not be created"
+			}) {
+				id
+				name
+			}
+		}
+	`)
+
+	if len(resp.Errors) == 0 {
+		t.Fatalf("expected forbidden error for unassigned store")
 	}
 }
 
@@ -242,7 +357,7 @@ func TestCustomerCannotCallMerchantQuery(t *testing.T) {
 
 	resp := postGraphQL(t, server.URL, "customer1", "customer1pass", `
 		query {
-			availablePets {
+			availablePets(storeId: "store_1") {
 				id
 				name
 			}
@@ -276,8 +391,8 @@ func TestGlobalCustomerCanAccessSelectedStores(t *testing.T) {
 	server := setupTestServer(t)
 	defer server.Close()
 
-	mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "StoreOnePet", "CAT")
-	mustCreatePet(t, server.URL, "merchant2", "merchant2pass", "StoreTwoPet", "DOG")
+	mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "store_1", "StoreOnePet", "CAT")
+	mustCreatePet(t, server.URL, "merchant2", "merchant2pass", "store_2", "StoreTwoPet", "DOG")
 
 	storeOneResp := postGraphQL(t, server.URL, "customer1", "customer1pass", `
 		query {
@@ -322,11 +437,11 @@ func TestMerchantCannotRemoveAnotherMerchantPet(t *testing.T) {
 	server := setupTestServer(t)
 	defer server.Close()
 
-	petID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "Milo", "CAT")
+	petID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "store_1", "Milo", "CAT")
 
 	resp := postGraphQL(t, server.URL, "merchant2", "merchant2pass", fmt.Sprintf(`
 		mutation {
-			removePet(id: "%s")
+			removePet(storeId: "store_1", id: "%s")
 		}
 	`, petID))
 
@@ -339,7 +454,7 @@ func TestPurchaseRemovesPetFromAvailableList(t *testing.T) {
 	server := setupTestServer(t)
 	defer server.Close()
 
-	petID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "Milo", "CAT")
+	petID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "store_1", "Milo", "CAT")
 
 	purchaseResp := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
 		mutation {
@@ -366,7 +481,7 @@ func TestPurchaseRemovesPetFromAvailableList(t *testing.T) {
 
 	availableResp := postGraphQL(t, server.URL, "merchant1", "merchant1pass", `
 		query {
-			availablePets {
+			availablePets(storeId: "store_1") {
 				id
 				name
 			}
@@ -387,7 +502,7 @@ func TestGlobalCustomerCanPurchaseFromSelectedStore(t *testing.T) {
 	server := setupTestServer(t)
 	defer server.Close()
 
-	petID := mustCreatePet(t, server.URL, "merchant2", "merchant2pass", "OtherStorePet", "DOG")
+	petID := mustCreatePet(t, server.URL, "merchant2", "merchant2pass", "store_2", "OtherStorePet", "DOG")
 
 	purchaseResp := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
 		mutation {
@@ -422,7 +537,7 @@ func TestCustomerCannotPurchasePetWithWrongSelectedStore(t *testing.T) {
 	server := setupTestServer(t)
 	defer server.Close()
 
-	petID := mustCreatePet(t, server.URL, "merchant2", "merchant2pass", "OtherStorePet", "DOG")
+	petID := mustCreatePet(t, server.URL, "merchant2", "merchant2pass", "store_2", "OtherStorePet", "DOG")
 
 	purchaseResp := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
 		mutation {
@@ -451,8 +566,8 @@ func TestCheckoutReturnsUnavailablePetNames(t *testing.T) {
 	server := setupTestServer(t)
 	defer server.Close()
 
-	lunaID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "Luna", "CAT")
-	ribbitID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "Ribbit", "FROG")
+	lunaID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "store_1", "Luna", "CAT")
+	ribbitID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "store_1", "Ribbit", "FROG")
 
 	firstCheckout := postGraphQL(t, server.URL, "customer1", "customer1pass", fmt.Sprintf(`
 		mutation {
@@ -511,7 +626,7 @@ func TestParallelPurchaseOnlyAllowsOneSuccess(t *testing.T) {
 	server := setupTestServer(t)
 	defer server.Close()
 
-	petID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "RaceTest", "DOG")
+	petID := mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "store_1", "RaceTest", "DOG")
 
 	var wg sync.WaitGroup
 	responses := make([]graphQLResponse, 2)
@@ -563,35 +678,5 @@ func TestParallelPurchaseOnlyAllowsOneSuccess(t *testing.T) {
 
 	if successCount != 1 || failureCount != 1 {
 		t.Fatalf("expected one success and one failure, got success=%d failure=%d", successCount, failureCount)
-	}
-
-
-	
-}
-
-
-func TestPublicStorePetsDoesNotRequireBasicAuth(t *testing.T) {
-	server := setupTestServer(t)
-	defer server.Close()
-
-	mustCreatePet(t, server.URL, "merchant1", "merchant1pass", "Milo", "CAT")
-
-	resp := postGraphQL(t, server.URL, "", "", `
-		query {
-			publicStorePets(storeId: "store_1") {
-				id
-				name
-				storeId
-			}
-		}
-	`)
-
-	if len(resp.Errors) > 0 {
-		t.Fatalf("expected publicStorePets without auth, got errors: %+v", resp.Errors)
-	}
-
-	pets := resp.Data["publicStorePets"].([]any)
-	if len(pets) != 1 {
-		t.Fatalf("expected 1 public pet, got %+v", pets)
 	}
 }

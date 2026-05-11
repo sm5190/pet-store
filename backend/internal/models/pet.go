@@ -35,3 +35,8 @@ type CheckoutResult struct {
 	PurchasedPets       []Pet
 	UnavailablePetNames []string
 }
+type Store struct {
+	ID        string
+	Name      string
+	CreatedAt time.Time
+}

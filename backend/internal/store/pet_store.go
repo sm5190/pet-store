@@ -497,3 +497,37 @@ func (s *PetStore) listPets(ctx context.Context, query string, args ...any) ([]m
 
 	return pets, nil
 }
+
+func (s *PetStore) PublicStores(ctx context.Context) ([]models.Store, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, name, created_at
+		FROM stores
+		ORDER BY id ASC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("list stores: %w", err)
+	}
+	defer rows.Close()
+
+	stores := []models.Store{}
+
+	for rows.Next() {
+		var store models.Store
+
+		if err := rows.Scan(
+			&store.ID,
+			&store.Name,
+			&store.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan store: %w", err)
+		}
+
+		stores = append(stores, store)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read stores: %w", err)
+	}
+
+	return stores, nil
+}

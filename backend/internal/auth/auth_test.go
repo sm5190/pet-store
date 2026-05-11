@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -38,17 +39,78 @@ func TestMiddlewareAllowsSignupCustomerWithoutBasicAuth(t *testing.T) {
 
 	handler := Middleware(userStore, next)
 
-	body := `{"query":"mutation { signupCustomer(input: { username: \"customer3\", password: \"customer3pass\", storeId: \"store_1\" }) { success message } }"}`
+	body := `{"query":"mutation { signupCustomer(input: { username: \"customer3\", password: \"customer3pass\" }) { success message } }"}`
 
 	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 
 	rec := httptest.NewRecorder()
-
 	handler.ServeHTTP(rec, req)
 
 	if !nextCalled {
 		t.Fatal("expected next handler to be called for signupCustomer")
+	}
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", rec.Code)
+	}
+}
+
+func TestMiddlewareAllowsPublicStoresWithoutBasicAuth(t *testing.T) {
+	userStore := &fakeUserStore{
+		err: errors.New("should not authenticate publicStores"),
+	}
+
+	nextCalled := false
+
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		nextCalled = true
+		w.WriteHeader(http.StatusOK)
+	})
+
+	handler := Middleware(userStore, next)
+
+	body := `{"query":"query { publicStores { id name createdAt } }"}`
+
+	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if !nextCalled {
+		t.Fatal("expected next handler to be called for publicStores")
+	}
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", rec.Code)
+	}
+}
+
+func TestMiddlewareAllowsPublicStorePetsWithoutBasicAuth(t *testing.T) {
+	userStore := &fakeUserStore{
+		err: errors.New("should not authenticate publicStorePets"),
+	}
+
+	nextCalled := false
+
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		nextCalled = true
+		w.WriteHeader(http.StatusOK)
+	})
+
+	handler := Middleware(userStore, next)
+
+	body := `{"query":"query { publicStorePets(storeId: \"store_1\") { id name storeId } }"}`
+
+	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if !nextCalled {
+		t.Fatal("expected next handler to be called for publicStorePets")
 	}
 
 	if rec.Code != http.StatusOK {
@@ -61,7 +123,7 @@ func TestMiddlewareRejectsMissingBasicAuth(t *testing.T) {
 		user: &store.User{
 			Username: "customer1",
 			Role:     store.RoleCustomer,
-			StoreID:  "store_1",
+			StoreID:  "GLOBAL",
 		},
 	}
 
@@ -71,11 +133,12 @@ func TestMiddlewareRejectsMissingBasicAuth(t *testing.T) {
 
 	handler := Middleware(userStore, next)
 
-	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(`{"query":"query { storePets(storeId: \"store_1\") { id name } }"}`))
+	body := `{"query":"query { storePets(storeId: \"store_1\") { id name } }"}`
+
+	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 
 	rec := httptest.NewRecorder()
-
 	handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusUnauthorized {
@@ -98,12 +161,13 @@ func TestMiddlewareRejectsInvalidBasicAuth(t *testing.T) {
 
 	handler := Middleware(userStore, next)
 
-	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(`{"query":"query { storePets(storeId: \"store_1\") { id name } }"}`))
+	body := `{"query":"query { storePets(storeId: \"store_1\") { id name } }"}`
+
+	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.SetBasicAuth("customer1", "wrongpass")
 
 	rec := httptest.NewRecorder()
-
 	handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusUnauthorized {
@@ -115,7 +179,7 @@ func TestMiddlewareAddsAuthenticatedUserToContext(t *testing.T) {
 	expectedUser := &store.User{
 		Username: "customer1",
 		Role:     store.RoleCustomer,
-		StoreID:  "store_1",
+		StoreID:  "GLOBAL",
 	}
 
 	userStore := &fakeUserStore{
@@ -140,8 +204,8 @@ func TestMiddlewareAddsAuthenticatedUserToContext(t *testing.T) {
 			t.Fatalf("expected role CUSTOMER, got %q", user.Role)
 		}
 
-		if user.StoreID != "store_1" {
-			t.Fatalf("expected store_1, got %q", user.StoreID)
+		if user.StoreID != "GLOBAL" {
+			t.Fatalf("expected GLOBAL, got %q", user.StoreID)
 		}
 
 		w.WriteHeader(http.StatusOK)
@@ -149,12 +213,13 @@ func TestMiddlewareAddsAuthenticatedUserToContext(t *testing.T) {
 
 	handler := Middleware(userStore, next)
 
-	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(`{"query":"query { storePets(storeId: \"store_1\") { id name } }"}`))
+	body := `{"query":"query { storePets(storeId: \"store_1\") { id name } }"}`
+
+	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.SetBasicAuth("customer1", "customer1pass")
 
 	rec := httptest.NewRecorder()
-
 	handler.ServeHTTP(rec, req)
 
 	if !nextCalled {
@@ -170,7 +235,7 @@ func TestRequireMerchant(t *testing.T) {
 	ctx := context.WithValue(context.Background(), authenticatedUserKey, &store.User{
 		Username: "merchant1",
 		Role:     store.RoleMerchant,
-		StoreID:  "store_1",
+		StoreID:  "GLOBAL",
 	})
 
 	user, ok := RequireMerchant(ctx)
@@ -187,7 +252,7 @@ func TestRequireMerchantRejectsCustomer(t *testing.T) {
 	ctx := context.WithValue(context.Background(), authenticatedUserKey, &store.User{
 		Username: "customer1",
 		Role:     store.RoleCustomer,
-		StoreID:  "store_1",
+		StoreID:  "GLOBAL",
 	})
 
 	_, ok := RequireMerchant(ctx)
@@ -200,7 +265,7 @@ func TestRequireCustomer(t *testing.T) {
 	ctx := context.WithValue(context.Background(), authenticatedUserKey, &store.User{
 		Username: "customer1",
 		Role:     store.RoleCustomer,
-		StoreID:  "store_1",
+		StoreID:  "GLOBAL",
 	})
 
 	user, ok := RequireCustomer(ctx)
@@ -217,7 +282,7 @@ func TestRequireCustomerRejectsMerchant(t *testing.T) {
 	ctx := context.WithValue(context.Background(), authenticatedUserKey, &store.User{
 		Username: "merchant1",
 		Role:     store.RoleMerchant,
-		StoreID:  "store_1",
+		StoreID:  "GLOBAL",
 	})
 
 	_, ok := RequireCustomer(ctx)
@@ -226,28 +291,27 @@ func TestRequireCustomerRejectsMerchant(t *testing.T) {
 	}
 }
 
-func TestSignupDetectionRestoresRequestBody(t *testing.T) {
-	body := `{"query":"mutation { signupCustomer(input: { username: \"customer3\", password: \"customer3pass\", storeId: \"store_1\" }) { success message } }"}`
+func TestPublicGraphQLDetectionRestoresRequestBody(t *testing.T) {
+	body := `{"query":"query { publicStores { id name createdAt } }"}`
 
 	req := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 
-	isSignup, err := isSignupCustomerRequest(req)
+	isPublic, err := isPublicGraphQLRequest(req)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if !isSignup {
-		t.Fatal("expected signupCustomer request to be detected")
+	if !isPublic {
+		t.Fatal("expected publicStores request to be detected as public")
 	}
 
-	buffer := make([]byte, len(body))
-	n, err := req.Body.Read(buffer)
+	restoredBody, err := io.ReadAll(req.Body)
 	if err != nil {
 		t.Fatalf("expected body to be restored, got error: %v", err)
 	}
 
-	if string(buffer[:n]) != body {
-		t.Fatalf("expected restored body %q, got %q", body, string(buffer[:n]))
+	if string(restoredBody) != body {
+		t.Fatalf("expected restored body %q, got %q", body, string(restoredBody))
 	}
 }

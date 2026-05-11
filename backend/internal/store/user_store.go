@@ -129,3 +129,32 @@ func (s *UserStore) Authenticate(ctx context.Context, username, password string)
 
 	return user, nil
 }
+
+func (s *UserStore) AddMerchantToStore(ctx context.Context, username string, storeID string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO merchant_stores (merchant_username, store_id)
+		VALUES ($1, $2)
+		ON CONFLICT (merchant_username, store_id) DO NOTHING
+	`, username, storeID)
+
+	return err
+}
+
+func (s *UserStore) MerchantCanAccessStore(ctx context.Context, username string, storeID string) (bool, error) {
+	var exists bool
+
+	err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM merchant_stores
+			WHERE merchant_username = $1
+			  AND store_id = $2
+		)
+	`, username, storeID).Scan(&exists)
+
+	if err != nil {
+		return false, err
+	}
+
+	return exists, nil
+}

@@ -59,6 +59,12 @@ type SignupCustomerInput struct {
 	Password string `json:"password"`
 }
 
+type Store struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 type Species string
 
 const (

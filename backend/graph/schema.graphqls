@@ -40,21 +40,23 @@ type CheckoutResult {
 }
 
 type Query {
-  availablePets: [Pet!]!
-  soldPets(startDate: Time!, endDate: Time!): [Pet!]!
-  storePets(storeId: ID!): [Pet!]!
+  publicStores: [Store!]!
   publicStorePets(storeId: ID!): [Pet!]!
 
+  availablePets(storeId: ID!): [Pet!]!
+  soldPets(storeId: ID!, startDate: Time!, endDate: Time!): [Pet!]!
+  storePets(storeId: ID!): [Pet!]!
 }
 
 type Mutation {
-  createPet(input: CreatePetInput!): Pet!
-  removePet(id: ID!): Boolean!
+  createPet(storeId: ID!, input: CreatePetInput!): Pet!
+  removePet(storeId: ID!, id: ID!): Boolean!
+
   purchasePet(storeId: ID!, petId: ID!): PurchaseResult!
   checkoutCart(storeId: ID!, petIds: [ID!]!): CheckoutResult!
+
   signupCustomer(input: SignupCustomerInput!): AuthPayload!
 }
-
 
 enum UserRole {
   MERCHANT
@@ -69,4 +71,9 @@ input SignupCustomerInput {
 type AuthPayload {
   success: Boolean!
   message: String!
+}
+type Store {
+  id: ID!
+  name: String!
+  createdAt: Time!
 }

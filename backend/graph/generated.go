@@ -62,9 +62,9 @@ type ComplexityRoot struct {
 
 	Mutation struct {
 		CheckoutCart   func(childComplexity int, storeID string, petIds []string) int
-		CreatePet      func(childComplexity int, input model.CreatePetInput) int
+		CreatePet      func(childComplexity int, storeID string, input model.CreatePetInput) int
 		PurchasePet    func(childComplexity int, storeID string, petID string) int
-		RemovePet      func(childComplexity int, id string) int
+		RemovePet      func(childComplexity int, storeID string, id string) int
 		SignupCustomer func(childComplexity int, input model.SignupCustomerInput) int
 	}
 
@@ -87,25 +87,33 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
-		AvailablePets   func(childComplexity int) int
+		AvailablePets   func(childComplexity int, storeID string) int
 		PublicStorePets func(childComplexity int, storeID string) int
-		SoldPets        func(childComplexity int, startDate time.Time, endDate time.Time) int
+		PublicStores    func(childComplexity int) int
+		SoldPets        func(childComplexity int, storeID string, startDate time.Time, endDate time.Time) int
 		StorePets       func(childComplexity int, storeID string) int
+	}
+
+	Store struct {
+		CreatedAt func(childComplexity int) int
+		ID        func(childComplexity int) int
+		Name      func(childComplexity int) int
 	}
 }
 
 type MutationResolver interface {
-	CreatePet(ctx context.Context, input model.CreatePetInput) (*model.Pet, error)
-	RemovePet(ctx context.Context, id string) (bool, error)
+	CreatePet(ctx context.Context, storeID string, input model.CreatePetInput) (*model.Pet, error)
+	RemovePet(ctx context.Context, storeID string, id string) (bool, error)
 	PurchasePet(ctx context.Context, storeID string, petID string) (*model.PurchaseResult, error)
 	CheckoutCart(ctx context.Context, storeID string, petIds []string) (*model.CheckoutResult, error)
 	SignupCustomer(ctx context.Context, input model.SignupCustomerInput) (*model.AuthPayload, error)
 }
 type QueryResolver interface {
-	AvailablePets(ctx context.Context) ([]*model.Pet, error)
-	SoldPets(ctx context.Context, startDate time.Time, endDate time.Time) ([]*model.Pet, error)
-	StorePets(ctx context.Context, storeID string) ([]*model.Pet, error)
+	PublicStores(ctx context.Context) ([]*model.Store, error)
 	PublicStorePets(ctx context.Context, storeID string) ([]*model.Pet, error)
+	AvailablePets(ctx context.Context, storeID string) ([]*model.Pet, error)
+	SoldPets(ctx context.Context, storeID string, startDate time.Time, endDate time.Time) ([]*model.Pet, error)
+	StorePets(ctx context.Context, storeID string) ([]*model.Pet, error)
 }
 
 type executableSchema struct {
@@ -191,7 +199,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Mutation.CreatePet(childComplexity, args["input"].(model.CreatePetInput)), true
+		return e.complexity.Mutation.CreatePet(childComplexity, args["storeId"].(string), args["input"].(model.CreatePetInput)), true
 
 	case "Mutation.purchasePet":
 		if e.complexity.Mutation.PurchasePet == nil {
@@ -215,7 +223,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Mutation.RemovePet(childComplexity, args["id"].(string)), true
+		return e.complexity.Mutation.RemovePet(childComplexity, args["storeId"].(string), args["id"].(string)), true
 
 	case "Mutation.signupCustomer":
 		if e.complexity.Mutation.SignupCustomer == nil {
@@ -318,7 +326,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			break
 		}
 
-		return e.complexity.Query.AvailablePets(childComplexity), true
+		args, err := ec.field_Query_availablePets_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.AvailablePets(childComplexity, args["storeId"].(string)), true
 
 	case "Query.publicStorePets":
 		if e.complexity.Query.PublicStorePets == nil {
@@ -332,6 +345,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Query.PublicStorePets(childComplexity, args["storeId"].(string)), true
 
+	case "Query.publicStores":
+		if e.complexity.Query.PublicStores == nil {
+			break
+		}
+
+		return e.complexity.Query.PublicStores(childComplexity), true
+
 	case "Query.soldPets":
 		if e.complexity.Query.SoldPets == nil {
 			break
@@ -342,7 +362,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Query.SoldPets(childComplexity, args["startDate"].(time.Time), args["endDate"].(time.Time)), true
+		return e.complexity.Query.SoldPets(childComplexity, args["storeId"].(string), args["startDate"].(time.Time), args["endDate"].(time.Time)), true
 
 	case "Query.storePets":
 		if e.complexity.Query.StorePets == nil {
@@ -355,6 +375,27 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Query.StorePets(childComplexity, args["storeId"].(string)), true
+
+	case "Store.createdAt":
+		if e.complexity.Store.CreatedAt == nil {
+			break
+		}
+
+		return e.complexity.Store.CreatedAt(childComplexity), true
+
+	case "Store.id":
+		if e.complexity.Store.ID == nil {
+			break
+		}
+
+		return e.complexity.Store.ID(childComplexity), true
+
+	case "Store.name":
+		if e.complexity.Store.Name == nil {
+			break
+		}
+
+		return e.complexity.Store.Name(childComplexity), true
 
 	}
 	return 0, false
@@ -526,13 +567,31 @@ func (ec *executionContext) field_Mutation_checkoutCart_argsPetIds(
 func (ec *executionContext) field_Mutation_createPet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := ec.field_Mutation_createPet_argsInput(ctx, rawArgs)
+	arg0, err := ec.field_Mutation_createPet_argsStoreID(ctx, rawArgs)
 	if err != nil {
 		return nil, err
 	}
-	args["input"] = arg0
+	args["storeId"] = arg0
+	arg1, err := ec.field_Mutation_createPet_argsInput(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg1
 	return args, nil
 }
+func (ec *executionContext) field_Mutation_createPet_argsStoreID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("storeId"))
+	if tmp, ok := rawArgs["storeId"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
 func (ec *executionContext) field_Mutation_createPet_argsInput(
 	ctx context.Context,
 	rawArgs map[string]any,
@@ -590,13 +649,31 @@ func (ec *executionContext) field_Mutation_purchasePet_argsPetID(
 func (ec *executionContext) field_Mutation_removePet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := ec.field_Mutation_removePet_argsID(ctx, rawArgs)
+	arg0, err := ec.field_Mutation_removePet_argsStoreID(ctx, rawArgs)
 	if err != nil {
 		return nil, err
 	}
-	args["id"] = arg0
+	args["storeId"] = arg0
+	arg1, err := ec.field_Mutation_removePet_argsID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg1
 	return args, nil
 }
+func (ec *executionContext) field_Mutation_removePet_argsStoreID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("storeId"))
+	if tmp, ok := rawArgs["storeId"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
 func (ec *executionContext) field_Mutation_removePet_argsID(
 	ctx context.Context,
 	rawArgs map[string]any,
@@ -656,6 +733,29 @@ func (ec *executionContext) field_Query___type_argsName(
 	return zeroVal, nil
 }
 
+func (ec *executionContext) field_Query_availablePets_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Query_availablePets_argsStoreID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["storeId"] = arg0
+	return args, nil
+}
+func (ec *executionContext) field_Query_availablePets_argsStoreID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("storeId"))
+	if tmp, ok := rawArgs["storeId"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
 func (ec *executionContext) field_Query_publicStorePets_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -682,18 +782,36 @@ func (ec *executionContext) field_Query_publicStorePets_argsStoreID(
 func (ec *executionContext) field_Query_soldPets_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := ec.field_Query_soldPets_argsStartDate(ctx, rawArgs)
+	arg0, err := ec.field_Query_soldPets_argsStoreID(ctx, rawArgs)
 	if err != nil {
 		return nil, err
 	}
-	args["startDate"] = arg0
-	arg1, err := ec.field_Query_soldPets_argsEndDate(ctx, rawArgs)
+	args["storeId"] = arg0
+	arg1, err := ec.field_Query_soldPets_argsStartDate(ctx, rawArgs)
 	if err != nil {
 		return nil, err
 	}
-	args["endDate"] = arg1
+	args["startDate"] = arg1
+	arg2, err := ec.field_Query_soldPets_argsEndDate(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["endDate"] = arg2
 	return args, nil
 }
+func (ec *executionContext) field_Query_soldPets_argsStoreID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("storeId"))
+	if tmp, ok := rawArgs["storeId"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
 func (ec *executionContext) field_Query_soldPets_argsStartDate(
 	ctx context.Context,
 	rawArgs map[string]any,
@@ -1141,7 +1259,7 @@ func (ec *executionContext) _Mutation_createPet(ctx context.Context, field graph
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().CreatePet(rctx, fc.Args["input"].(model.CreatePetInput))
+		return ec.resolvers.Mutation().CreatePet(rctx, fc.Args["storeId"].(string), fc.Args["input"].(model.CreatePetInput))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -1216,7 +1334,7 @@ func (ec *executionContext) _Mutation_removePet(ctx context.Context, field graph
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().RemovePet(rctx, fc.Args["id"].(string))
+		return ec.resolvers.Mutation().RemovePet(rctx, fc.Args["storeId"].(string), fc.Args["id"].(string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -1988,8 +2106,8 @@ func (ec *executionContext) fieldContext_PurchaseResult_pet(_ context.Context, f
 	return fc, nil
 }
 
-func (ec *executionContext) _Query_availablePets(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Query_availablePets(ctx, field)
+func (ec *executionContext) _Query_publicStores(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_publicStores(ctx, field)
 	if err != nil {
 		return graphql.Null
 	}
@@ -2002,7 +2120,59 @@ func (ec *executionContext) _Query_availablePets(ctx context.Context, field grap
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Query().AvailablePets(rctx)
+		return ec.resolvers.Query().PublicStores(rctx)
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model.Store)
+	fc.Result = res
+	return ec.marshalNStore2ᚕᚖpetstoreᚑpetᚑstoreᚋbackendᚋgraphᚋmodelᚐStoreᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_publicStores(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Store_id(ctx, field)
+			case "name":
+				return ec.fieldContext_Store_name(ctx, field)
+			case "createdAt":
+				return ec.fieldContext_Store_createdAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Store", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_publicStorePets(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_publicStorePets(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Query().PublicStorePets(rctx, fc.Args["storeId"].(string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -2019,7 +2189,7 @@ func (ec *executionContext) _Query_availablePets(ctx context.Context, field grap
 	return ec.marshalNPet2ᚕᚖpetstoreᚑpetᚑstoreᚋbackendᚋgraphᚋmodelᚐPetᚄ(ctx, field.Selections, res)
 }
 
-func (ec *executionContext) fieldContext_Query_availablePets(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Query_publicStorePets(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Query",
 		Field:      field,
@@ -2049,6 +2219,92 @@ func (ec *executionContext) fieldContext_Query_availablePets(_ context.Context, 
 			return nil, fmt.Errorf("no field named %q was found under type Pet", field.Name)
 		},
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_publicStorePets_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_availablePets(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_availablePets(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Query().AvailablePets(rctx, fc.Args["storeId"].(string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model.Pet)
+	fc.Result = res
+	return ec.marshalNPet2ᚕᚖpetstoreᚑpetᚑstoreᚋbackendᚋgraphᚋmodelᚐPetᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_availablePets(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Pet_id(ctx, field)
+			case "storeId":
+				return ec.fieldContext_Pet_storeId(ctx, field)
+			case "name":
+				return ec.fieldContext_Pet_name(ctx, field)
+			case "species":
+				return ec.fieldContext_Pet_species(ctx, field)
+			case "age":
+				return ec.fieldContext_Pet_age(ctx, field)
+			case "pictureUrl":
+				return ec.fieldContext_Pet_pictureUrl(ctx, field)
+			case "description":
+				return ec.fieldContext_Pet_description(ctx, field)
+			case "createdAt":
+				return ec.fieldContext_Pet_createdAt(ctx, field)
+			case "purchasedAt":
+				return ec.fieldContext_Pet_purchasedAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Pet", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_availablePets_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
 	return fc, nil
 }
 
@@ -2066,7 +2322,7 @@ func (ec *executionContext) _Query_soldPets(ctx context.Context, field graphql.C
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Query().SoldPets(rctx, fc.Args["startDate"].(time.Time), fc.Args["endDate"].(time.Time))
+		return ec.resolvers.Query().SoldPets(rctx, fc.Args["storeId"].(string), fc.Args["startDate"].(time.Time), fc.Args["endDate"].(time.Time))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -2202,81 +2458,6 @@ func (ec *executionContext) fieldContext_Query_storePets(ctx context.Context, fi
 	return fc, nil
 }
 
-func (ec *executionContext) _Query_publicStorePets(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Query_publicStorePets(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Query().PublicStorePets(rctx, fc.Args["storeId"].(string))
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.([]*model.Pet)
-	fc.Result = res
-	return ec.marshalNPet2ᚕᚖpetstoreᚑpetᚑstoreᚋbackendᚋgraphᚋmodelᚐPetᚄ(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Query_publicStorePets(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Query",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			switch field.Name {
-			case "id":
-				return ec.fieldContext_Pet_id(ctx, field)
-			case "storeId":
-				return ec.fieldContext_Pet_storeId(ctx, field)
-			case "name":
-				return ec.fieldContext_Pet_name(ctx, field)
-			case "species":
-				return ec.fieldContext_Pet_species(ctx, field)
-			case "age":
-				return ec.fieldContext_Pet_age(ctx, field)
-			case "pictureUrl":
-				return ec.fieldContext_Pet_pictureUrl(ctx, field)
-			case "description":
-				return ec.fieldContext_Pet_description(ctx, field)
-			case "createdAt":
-				return ec.fieldContext_Pet_createdAt(ctx, field)
-			case "purchasedAt":
-				return ec.fieldContext_Pet_purchasedAt(ctx, field)
-			}
-			return nil, fmt.Errorf("no field named %q was found under type Pet", field.Name)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Query_publicStorePets_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
 func (ec *executionContext) _Query___type(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Query___type(ctx, field)
 	if err != nil {
@@ -2403,6 +2584,138 @@ func (ec *executionContext) fieldContext_Query___schema(_ context.Context, field
 				return ec.fieldContext___Schema_directives(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type __Schema", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Store_id(ctx context.Context, field graphql.CollectedField, obj *model.Store) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Store_id(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.ID, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNID2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Store_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Store",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Store_name(ctx context.Context, field graphql.CollectedField, obj *model.Store) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Store_name(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Name, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Store_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Store",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Store_createdAt(ctx context.Context, field graphql.CollectedField, obj *model.Store) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Store_createdAt(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.CreatedAt, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(time.Time)
+	fc.Result = res
+	return ec.marshalNTime2timeᚐTime(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Store_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Store",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
 		},
 	}
 	return fc, nil
@@ -4772,6 +5085,50 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("Query")
+		case "publicStores":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_publicStores(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "publicStorePets":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_publicStorePets(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "availablePets":
 			field := field
 
@@ -4838,28 +5195,6 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
-		case "publicStorePets":
-			field := field
-
-			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
-				defer func() {
-					if r := recover(); r != nil {
-						ec.Error(ctx, ec.Recover(ctx, r))
-					}
-				}()
-				res = ec._Query_publicStorePets(ctx, field)
-				if res == graphql.Null {
-					atomic.AddUint32(&fs.Invalids, 1)
-				}
-				return res
-			}
-
-			rrm := func(ctx context.Context) graphql.Marshaler {
-				return ec.OperationContext.RootResolverMiddleware(ctx,
-					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
-			}
-
-			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "__type":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Query___type(ctx, field)
@@ -4868,6 +5203,55 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Query___schema(ctx, field)
 			})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var storeImplementors = []string{"Store"}
+
+func (ec *executionContext) _Store(ctx context.Context, sel ast.SelectionSet, obj *model.Store) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, storeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Store")
+		case "id":
+			out.Values[i] = ec._Store_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._Store_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._Store_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -5422,6 +5806,60 @@ func (ec *executionContext) unmarshalNSpecies2petstoreᚑpetᚑstoreᚋbackend�
 
 func (ec *executionContext) marshalNSpecies2petstoreᚑpetᚑstoreᚋbackendᚋgraphᚋmodelᚐSpecies(ctx context.Context, sel ast.SelectionSet, v model.Species) graphql.Marshaler {
 	return v
+}
+
+func (ec *executionContext) marshalNStore2ᚕᚖpetstoreᚑpetᚑstoreᚋbackendᚋgraphᚋmodelᚐStoreᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.Store) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNStore2ᚖpetstoreᚑpetᚑstoreᚋbackendᚋgraphᚋmodelᚐStore(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNStore2ᚖpetstoreᚑpetᚑstoreᚋbackendᚋgraphᚋmodelᚐStore(ctx context.Context, sel ast.SelectionSet, v *model.Store) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._Store(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalNString2string(ctx context.Context, v any) (string, error) {

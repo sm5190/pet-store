@@ -1,9 +1,6 @@
 package graph
 
 import (
-	"strings"
-	"time"
-
 	"pet-store/backend/graph/model"
 	internalmodels "pet-store/backend/internal/models"
 )
@@ -23,17 +20,29 @@ func toGraphPet(pet internalmodels.Pet) *model.Pet {
 }
 
 func toGraphPets(pets []internalmodels.Pet) []*model.Pet {
-	result := make([]*model.Pet, 0, len(pets))
+	graphPets := make([]*model.Pet, 0, len(pets))
+
 	for _, pet := range pets {
-		result = append(result, toGraphPet(pet))
+		graphPets = append(graphPets, toGraphPet(pet))
 	}
-	return result
+
+	return graphPets
 }
 
-func parseGraphTime(value string) (time.Time, error) {
-	return time.Parse(time.RFC3339, value)
+func toGraphStore(store internalmodels.Store) *model.Store {
+	return &model.Store{
+		ID:        store.ID,
+		Name:      store.Name,
+		CreatedAt: store.CreatedAt,
+	}
 }
 
-func joinNames(names []string) string {
-	return strings.Join(names, ", ")
+func toGraphStores(stores []internalmodels.Store) []*model.Store {
+	graphStores := make([]*model.Store, 0, len(stores))
+
+	for _, store := range stores {
+		graphStores = append(graphStores, toGraphStore(store))
+	}
+
+	return graphStores
 }

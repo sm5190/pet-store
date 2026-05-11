@@ -38,6 +38,10 @@ func main() {
 
 	log.Println("clearing existing seed data")
 
+	if _, err := pool.Exec(ctx, "DELETE FROM merchant_stores"); err != nil {
+	log.Fatalf("delete merchant_stores failed: %v", err)
+	}
+
 	if _, err := pool.Exec(ctx, "DELETE FROM pets"); err != nil {
 		log.Fatalf("delete pets failed: %v", err)
 	}
@@ -59,8 +63,13 @@ func main() {
 	userStore := store.NewUserStore(pool)
 	petStore := store.NewPetStore(pool)
 
-	seedUser(ctx, userStore, "merchant1", "merchant1pass", store.RoleMerchant, "store_1")
-	seedUser(ctx, userStore, "merchant2", "merchant2pass", store.RoleMerchant, "store_2")
+	seedUser(ctx, userStore, "merchant1", "merchant1pass", store.RoleMerchant, "GLOBAL")
+	seedUser(ctx, userStore, "merchant2", "merchant2pass", store.RoleMerchant, "GLOBAL")
+
+	seedMerchantStore(ctx, userStore, "merchant1", "store_1")
+	seedMerchantStore(ctx, userStore, "merchant1", "store_2")
+	seedMerchantStore(ctx, userStore, "merchant2", "store_2")
+
 	seedUser(ctx, userStore, "customer1", "customer1pass", store.RoleCustomer, "GLOBAL")
 	seedUser(ctx, userStore, "customer2", "customer2pass", store.RoleCustomer, "GLOBAL")
 
@@ -172,6 +181,14 @@ func main() {
 	log.Println("merchant2 / merchant2pass -> store_2")
 	log.Println("customer1 / customer1pass -> global customer")
 	log.Println("customer2 / customer2pass -> global customer")
+}
+
+func seedMerchantStore(ctx context.Context, userStore *store.UserStore, username string, storeID string) {
+	if err := userStore.AddMerchantToStore(ctx, username, storeID); err != nil {
+		log.Fatalf("assign merchant %s to store %s failed: %v", username, storeID, err)
+	}
+
+	log.Printf("assigned merchant %s to %s", username, storeID)
 }
 
 func seedUser(ctx context.Context, userStore *store.UserStore, username string, password string, role store.UserRole, storeID string) {

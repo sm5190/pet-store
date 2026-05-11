@@ -6,6 +6,7 @@ import (
 
 	"pet-store/backend/internal/models"
 )
+
 func TestValidateCreatePetInput(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -57,6 +58,17 @@ func TestValidateCreatePetInput(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "unsupported URL scheme",
+			input: models.CreatePetInput{
+				Name:        "Milo",
+				Species:     models.SpeciesCat,
+				Age:         2,
+				PictureURL:  "ftp://example.com/milo.jpg",
+				Description: "A calm cat",
+			},
+			wantErr: true,
+		},
+		{
 			name: "negative age",
 			input: models.CreatePetInput{
 				Name:        "Milo",
@@ -94,9 +106,11 @@ func TestValidateCreatePetInput(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := validateCreatePetInput(tt.input)
+
 			if tt.wantErr && err == nil {
 				t.Fatalf("expected error, got nil")
 			}
+
 			if !tt.wantErr && err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
@@ -141,9 +155,11 @@ func TestValidateCheckoutPetIDs(t *testing.T) {
 			}
 
 			err := validateCheckoutPetIDs(tt.petIDs)
+
 			if tt.wantErr && err == nil {
 				t.Fatalf("expected error, got nil")
 			}
+
 			if !tt.wantErr && err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}

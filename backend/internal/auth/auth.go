@@ -30,13 +30,13 @@ func Middleware(userStore UserAuthenticator, next http.Handler) http.Handler {
 			return
 		}
 
-		isSignup, err := isSignupCustomerRequest(r)
+		isPublicRequest, err := isPublicGraphQLRequest(r)
 		if err != nil {
 			http.Error(w, "invalid request body", http.StatusBadRequest)
 			return
 		}
 
-		if isSignup {
+		if isPublicRequest {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -89,7 +89,7 @@ func RequireCustomer(ctx context.Context) (*store.User, bool) {
 	return user, true
 }
 
-func isSignupCustomerRequest(r *http.Request) (bool, error) {
+func isPublicGraphQLRequest(r *http.Request) (bool, error) {
 	if r.Method != http.MethodPost {
 		return false, nil
 	}
@@ -107,9 +107,9 @@ func isSignupCustomerRequest(r *http.Request) (bool, error) {
 	}
 
 	return strings.Contains(body.Query, "signupCustomer") ||
-	strings.Contains(body.Query, "publicStorePets"), nil
+		strings.Contains(body.Query, "publicStores") ||
+		strings.Contains(body.Query, "publicStorePets"), nil
 }
-
 func writeUnauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Basic realm="Pet Store"`)
 	http.Error(w, "unauthorized", http.StatusUnauthorized)

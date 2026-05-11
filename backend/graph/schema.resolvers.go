@@ -17,13 +17,12 @@ import (
 )
 
 // CreatePet is the resolver for the createPet field.
-func (r *mutationResolver) CreatePet(ctx context.Context, input model.CreatePetInput) (*model.Pet, error) {
-	principal, ok := auth.RequireMerchant(ctx)
-	if !ok {
-		return nil, userFacingError(ErrForbidden)
+func (r *mutationResolver) CreatePet(ctx context.Context, storeID string, input model.CreatePetInput) (*model.Pet, error) {
+	if err := r.requireMerchantStoreAccess(ctx, storeID); err != nil {
+		return nil, err
 	}
 
-	pet, err := r.PetStore.CreatePet(ctx, principal.StoreID, internalmodels.CreatePetInput{
+	pet, err := r.PetStore.CreatePet(ctx, storeID, internalmodels.CreatePetInput{
 		Name:        input.Name,
 		Species:     internalmodels.Species(input.Species),
 		Age:         int(input.Age),
@@ -38,13 +37,12 @@ func (r *mutationResolver) CreatePet(ctx context.Context, input model.CreatePetI
 }
 
 // RemovePet is the resolver for the removePet field.
-func (r *mutationResolver) RemovePet(ctx context.Context, id string) (bool, error) {
-	principal, ok := auth.RequireMerchant(ctx)
-	if !ok {
-		return false, userFacingError(ErrForbidden)
+func (r *mutationResolver) RemovePet(ctx context.Context, storeID string, id string) (bool, error) {
+	if err := r.requireMerchantStoreAccess(ctx, storeID); err != nil {
+		return false, err
 	}
 
-	if err := r.PetStore.RemovePet(ctx, principal.StoreID, id); err != nil {
+	if err := r.PetStore.RemovePet(ctx, storeID, id); err != nil {
 		return false, userFacingError(err)
 	}
 
@@ -149,14 +147,33 @@ func (r *mutationResolver) SignupCustomer(ctx context.Context, input model.Signu
 	}, nil
 }
 
-// AvailablePets is the resolver for the availablePets field.
-func (r *queryResolver) AvailablePets(ctx context.Context) ([]*model.Pet, error) {
-	principal, ok := auth.RequireMerchant(ctx)
-	if !ok {
-		return nil, userFacingError(ErrForbidden)
+// PublicStores is the resolver for the publicStores field.
+func (r *queryResolver) PublicStores(ctx context.Context) ([]*model.Store, error) {
+	stores, err := r.PetStore.PublicStores(ctx)
+	if err != nil {
+		return nil, userFacingError(err)
 	}
 
-	pets, err := r.PetStore.AvailablePets(ctx, principal.StoreID)
+	return toGraphStores(stores), nil
+}
+
+// PublicStorePets is the resolver for the publicStorePets field.
+func (r *queryResolver) PublicStorePets(ctx context.Context, storeID string) ([]*model.Pet, error) {
+	pets, err := r.PetStore.StorePets(ctx, storeID)
+	if err != nil {
+		return nil, userFacingError(err)
+	}
+
+	return toGraphPets(pets), nil
+}
+
+// AvailablePets is the resolver for the availablePets field.
+func (r *queryResolver) AvailablePets(ctx context.Context, storeID string) ([]*model.Pet, error) {
+	if err := r.requireMerchantStoreAccess(ctx, storeID); err != nil {
+		return nil, err
+	}
+
+	pets, err := r.PetStore.AvailablePets(ctx, storeID)
 	if err != nil {
 		return nil, userFacingError(err)
 	}
@@ -165,13 +182,12 @@ func (r *queryResolver) AvailablePets(ctx context.Context) ([]*model.Pet, error)
 }
 
 // SoldPets is the resolver for the soldPets field.
-func (r *queryResolver) SoldPets(ctx context.Context, startDate time.Time, endDate time.Time) ([]*model.Pet, error) {
-	principal, ok := auth.RequireMerchant(ctx)
-	if !ok {
-		return nil, userFacingError(ErrForbidden)
+func (r *queryResolver) SoldPets(ctx context.Context, storeID string, startDate time.Time, endDate time.Time) ([]*model.Pet, error) {
+	if err := r.requireMerchantStoreAccess(ctx, storeID); err != nil {
+		return nil, err
 	}
 
-	pets, err := r.PetStore.SoldPets(ctx, principal.StoreID, startDate, endDate)
+	pets, err := r.PetStore.SoldPets(ctx, storeID, startDate, endDate)
 	if err != nil {
 		return nil, userFacingError(err)
 	}
@@ -186,16 +202,6 @@ func (r *queryResolver) StorePets(ctx context.Context, storeID string) ([]*model
 		return nil, userFacingError(ErrForbidden)
 	}
 
-	pets, err := r.PetStore.StorePets(ctx, storeID)
-	if err != nil {
-		return nil, userFacingError(err)
-	}
-
-	return toGraphPets(pets), nil
-}
-
-// PublicStorePets is the resolver for the publicStorePets field.
-func (r *queryResolver) PublicStorePets(ctx context.Context, storeID string) ([]*model.Pet, error) {
 	pets, err := r.PetStore.StorePets(ctx, storeID)
 	if err != nil {
 		return nil, userFacingError(err)
